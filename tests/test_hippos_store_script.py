@@ -84,5 +84,43 @@ class ScriptEntryTests(unittest.TestCase):
         self.assertTrue(store.is_installed(self.pkg, {}))
 
 
+class LatestReleaseTests(unittest.TestCase):
+    def setUp(self):
+        ScriptEntryTests.setUp(self)
+        self.pkg['script']['latest'] = {'repo': 'someone/demo', 'path': 'install.sh', 'tag_env': 'DEMO_TAG'}
+        self.urls = []
+
+    def fake_download(self, url, dest, label):
+        self.urls.append(url)
+        Path(dest).write_bytes(self.served)
+
+    def install(self, release):
+        def run(cmd, env, stdin):
+            self.marker.write_text('')
+            self.env = env
+            return 0
+
+        with mock.patch.object(store, '_gh_get', side_effect=release), \
+                mock.patch.object(store.subprocess, 'call', side_effect=run), mock.patch('builtins.print'):
+            store._install_script(self.pkg)
+
+    def test_newest_release_is_installed_and_passed_to_the_installer(self):
+        self.served = INSTALLER + b'# newer release\n'
+        self.install(lambda url: {'tag_name': 'v2.0'})
+        self.assertEqual(self.urls, ['https://raw.githubusercontent.com/someone/demo/v2.0/install.sh'])
+        self.assertEqual(self.env['DEMO_TAG'], 'v2.0')
+
+    def test_catalog_version_is_installed_when_github_cannot_be_reached(self):
+        def offline(url):
+            raise OSError('rate limited')
+        self.install(offline)
+        self.assertEqual(self.urls, ['https://example.invalid/install.sh'])
+        self.assertEqual(self.env['DEMO_TAG'], 'v1.0')
+
+    def test_odd_tag_name_falls_back_to_the_catalog_version(self):
+        self.install(lambda url: {'tag_name': 'v2.0;rm -rf /'})
+        self.assertEqual(self.urls, ['https://example.invalid/install.sh'])
+
+
 if __name__ == '__main__':
     unittest.main()

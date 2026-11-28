@@ -647,18 +647,32 @@ def _install_with_installer(pkg):
 def _as_store_user(cmd):
     return ["runuser", "-u", "hippos", "--"] + cmd if os.getuid() == 0 else cmd
 
-def _install_script(pkg):
+def _script_source(pkg):
     script = pkg["script"]
+    latest = script.get("latest")
+    if latest:
+        try:
+            tag = _gh_get(f"https://api.github.com/repos/{latest['repo']}/releases/latest").get("tag_name", "")
+        except (OSError, ValueError) as e:
+            tag = ""
+            print(f"Could not look up the newest {pkg['name']} release ({e}), installing the catalog's version", flush=True)
+        if re.fullmatch(r"[A-Za-z0-9._-]+", tag):
+            url = f"https://raw.githubusercontent.com/{latest['repo']}/{tag}/{latest['path']}"
+            return url, None, {**script.get("env", {}), latest["tag_env"]: tag}, tag
+    return script["url"], script["sha256"], script.get("env", {}), ""
+
+def _install_script(pkg):
+    url, sha256, env, tag = _script_source(pkg)
     os.makedirs(CACHE_DIR, exist_ok=True)
     path = os.path.join(CACHE_DIR, f"{pkg['id']}-installer.sh")
-    _download(script["url"], path, f"{pkg['name']} installer")
-    if _sha256(path) != script["sha256"]:
+    _download(url, path, f"{pkg['name']} installer")
+    if sha256 and _sha256(path) != sha256:
         os.remove(path)
         print(f"ERROR: {pkg['name']} installer has changed since it was reviewed (checksum mismatch)", flush=True)
         sys.exit(1)
-    print(f"Installing {pkg['name']}...", flush=True)
+    print(f"Installing {pkg['name']}{' ' + tag if tag else ''}...", flush=True)
     os.chmod(path, 0o644)
-    ret = subprocess.call(_as_store_user(["bash", path]), env={**os.environ, **script.get("env", {})},
+    ret = subprocess.call(_as_store_user(["bash", path]), env={**os.environ, **env},
                           stdin=subprocess.DEVNULL)
     os.remove(path)
     if ret != 0 or not os.path.exists(pkg["installed_path"]):
