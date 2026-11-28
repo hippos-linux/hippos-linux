@@ -42,7 +42,8 @@ def edid_prop(edid: str) -> str:
 
 
 def run_setup(xrandr_query: str, *, lid_closed: bool, prop: str = '', panel_edid: str = '',
-              settings: dict[str, str] | None = None, extra_edids: tuple[str, ...] = ()) -> tuple[list[str], str]:
+              settings: dict[str, str] | None = None, extra_edids: tuple[str, ...] = (),
+              fail_off: bool = False, expect_status: int = 0) -> tuple[list[str], str]:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         bin_dir = root / 'bin'
@@ -60,7 +61,8 @@ def run_setup(xrandr_query: str, *, lid_closed: bool, prop: str = '', panel_edid
         conf = ''.join(f'{key}) echo {value} ;;\n' for key, value in (settings or {}).items())
         tools = {
             'xrandr': f'[ $# -eq 0 ] && exec cat {root}/query\n[ "$1" = --prop ] && exec cat {root}/prop\n'
-                      f'echo "$*" >> {calls}\n',
+                      f'echo "$*" >> {calls}\n'
+                      + ('case "$*" in *--off*) echo "xrandr: Configure crtc 0 failed" >&2; exit 1 ;; esac\n' if fail_off else ''),
             'busctl': f'echo "b {"true" if lid_closed else "false"}"\n',
             'hippos-settings': f'[ "$1" = get ] || exit 1\ncase "$2" in\n{conf}*) exit 1 ;;\nesac\n',
             'hippos-resolution': 'exit 0\n',
@@ -70,8 +72,9 @@ def run_setup(xrandr_query: str, *, lid_closed: bool, prop: str = '', panel_edid
             (bin_dir / name).write_text('#!/bin/sh\n' + body)
             (bin_dir / name).chmod(0o755)
         env = {**os.environ, 'PATH': f'{bin_dir}:{os.environ["PATH"]}', 'DRM_SYSFS': str(drm)}
-        out = subprocess.run(['bash', str(SCRIPT)], env=env, capture_output=True, text=True, check=True).stdout
-        return out.splitlines(), calls.read_text() if calls.exists() else ''
+        result = subprocess.run(['bash', str(SCRIPT)], env=env, capture_output=True, text=True)
+        assert result.returncode == expect_status, result.stderr
+        return (result.stdout + result.stderr).splitlines(), calls.read_text() if calls.exists() else ''
 
 
 class LidTests(unittest.TestCase):
@@ -130,15 +133,30 @@ class LidTests(unittest.TestCase):
                              prop=f'HDMI-0 connected primary\n{edid_prop(TV_EDID)}DP-2 connected\n{edid_prop(PANEL_EDID)}')
         self.assertIn('--output DP-2 --off\n', calls)
 
+    def test_nvidia_panel_found_by_connector_type_without_edid(self):
+        lines, calls = run_setup(NVIDIA_PANEL_AND_TV, lid_closed=True,
+                                 prop='HDMI-0 connected primary\n\tConnectorType: HDMI \n'
+                                      'DP-2 connected\n\tEDID: \n\tConnectorType: Panel \n')
+        self.assertIn('[hippos-display-setup] internal panel DP-2, lid closed', lines)
+        self.assertIn('--output DP-2 --off\n', calls)
+
+    def test_failed_panel_off_is_logged(self):
+        lines, _ = run_setup(NVIDIA_PANEL_AND_TV, lid_closed=True,
+                             prop='HDMI-0 connected primary\nDP-2 connected\n\tConnectorType: Panel \n', fail_off=True,
+                             expect_status=1)
+        self.assertIn('[hippos-display-setup] could not turn DP-2 off: xrandr: Configure crtc 0 failed', lines)
+
     def test_desktop_dual_monitor_untouched(self):
         _, calls = run_setup(DESKTOP_DUAL, lid_closed=True)
         self.assertNotIn('--off', calls)
         self.assertNotIn('HDMI-1', calls)
 
 
-def run_hotplug(before: str, after: str, *, running_game: bool, session: str = 'es') -> tuple[list[str], bool]:
+def run_hotplug(before: str, after: str, *, running_game: bool, session: str = 'es', run_dir: Path | None = None,
+                args: tuple[str, ...] = (), setup_status: int = 0) -> tuple[list[str], bool]:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
+        run_dir = run_dir or root / 'run'
         bin_dir = root / 'bin'
         bin_dir.mkdir()
         (root / 'before').write_text(before)
@@ -150,12 +168,14 @@ def run_hotplug(before: str, after: str, *, running_game: bool, session: str = '
             'hippos-settings': f'[ "$2" = system.session ] && echo {session}\n',
             'curl': f'printf {200 if running_game else 201}\n',
             'hippos': f'echo "$*" > {restarted}\n',
+            'display-setup': f'echo "[fake-setup] ran"\nexit {setup_status}\n',
         }
         for name, body in tools.items():
             (bin_dir / name).write_text('#!/bin/sh\n' + body)
             (bin_dir / name).chmod(0o755)
-        env = {**os.environ, 'PATH': f'{bin_dir}:{os.environ["PATH"]}'}
-        out = subprocess.run(['bash', str(HOTPLUG)], env=env, capture_output=True, text=True).stdout
+        env = {**os.environ, 'PATH': f'{bin_dir}:{os.environ["PATH"]}', 'HIPPOS_RUN_DIR': str(run_dir),
+               'HIPPOS_DISPLAY_SETUP': str(bin_dir / 'display-setup')}
+        out = subprocess.run(['bash', str(HOTPLUG), *args], env=env, capture_output=True, text=True).stdout
         return out.splitlines(), restarted.exists() and restarted.read_text() == 'restart session\n'
 
 
@@ -184,6 +204,27 @@ class HotplugTests(unittest.TestCase):
         _, restarted = run_hotplug(PANEL_ES, PANEL_ES, running_game=False)
         self.assertFalse(restarted)
 
+    def test_unchanged_screens_skip_setup_but_lid_event_applies(self):
+        with tempfile.TemporaryDirectory() as run_dir:
+            first, _ = run_hotplug(PANEL_ES, PANEL_ES, running_game=False, run_dir=Path(run_dir))
+            again, _ = run_hotplug(PANEL_ES, PANEL_ES, running_game=False, run_dir=Path(run_dir))
+            lid, _ = run_hotplug(PANEL_ES, PANEL_ES, running_game=False, run_dir=Path(run_dir), args=('lid',))
+        self.assertIn('[fake-setup] ran', first)
+        self.assertEqual(['[hippos-display-hotplug] connected screens unchanged, nothing to do'], again)
+        self.assertIn('[fake-setup] ran', lid)
+
+    def test_failed_setup_is_retried_on_the_next_event(self):
+        with tempfile.TemporaryDirectory() as run_dir:
+            run_hotplug(PANEL_ES, PANEL_ES, running_game=False, run_dir=Path(run_dir), setup_status=1)
+            again, _ = run_hotplug(PANEL_ES, PANEL_ES, running_game=False, run_dir=Path(run_dir))
+        self.assertIn('[fake-setup] ran', again)
+
+    def test_unchanged_screens_without_an_active_primary_are_applied(self):
+        no_primary = 'eDP-1 connected (normal)\nHDMI-1 connected (normal)\n'
+        with tempfile.TemporaryDirectory() as run_dir:
+            run_hotplug(no_primary, no_primary, running_game=False, run_dir=Path(run_dir))
+            again, _ = run_hotplug(no_primary, no_primary, running_game=False, run_dir=Path(run_dir))
+        self.assertIn('[fake-setup] ran', again)
 
 if __name__ == '__main__':
     unittest.main()

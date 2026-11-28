@@ -5,11 +5,23 @@ export XAUTHORITY=""
 
 [[ -S "/tmp/.X11-unix/X0" ]] || exit 0
 
+RUN_DIR="${HIPPOS_RUN_DIR:-/run/hippos}"
+mkdir -p "${RUN_DIR}"
+exec 9> "${RUN_DIR}/display-hotplug.lock"
+flock 9
+
 sleep 2
 
 xrandr_state="$(xrandr 2>/dev/null)"
 if ! grep -q ' connected' <<< "${xrandr_state}"; then
     echo "[hippos-display-hotplug] no output connected, skipping"
+    exit 0
+fi
+
+outputs="$(awk '/ (dis)?connected/ {print $1, $2}' <<< "${xrandr_state}")"
+if [[ "${1:-}" != lid && "${outputs}" == "$(cat "${RUN_DIR}/display-outputs" 2>/dev/null)" ]] \
+        && grep -qE ' connected primary [0-9]+x[0-9]+\+' <<< "${xrandr_state}"; then
+    echo "[hippos-display-hotplug] connected screens unchanged, nothing to do"
     exit 0
 fi
 
@@ -22,7 +34,11 @@ fi
 
 echo "[hippos-display-hotplug] display change detected, re-applying display config"
 es_output="$(awk '/ (dis)?connected primary [0-9]+x[0-9]+\+/ {print $1; exit}' <<< "${xrandr_state}")"
-/usr/lib/hippos/hippos-display-setup
+if "${HIPPOS_DISPLAY_SETUP:-/usr/lib/hippos/hippos-display-setup}"; then
+    printf '%s\n' "${outputs}" > "${RUN_DIR}/display-outputs"
+else
+    rm -f "${RUN_DIR}/display-outputs"
+fi
 
 [[ -n "${es_output}" && "$(hippos-settings get system.session 2>/dev/null)" != desktop ]] || exit 0
 xrandr 2>/dev/null | grep -qE "^${es_output} connected (primary )?[0-9]+x[0-9]+\+" && exit 0

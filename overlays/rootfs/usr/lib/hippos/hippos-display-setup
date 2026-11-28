@@ -36,6 +36,13 @@ internal_panel_output() {
         echo "$name"
         return
     fi
+    name=$(xrandr --prop 2>/dev/null | awk '
+        /^[^ \t]/ { output = ($2 == "connected") ? $1 : "" }
+        output != "" && /^\tConnectorType: Panel/ { print output; exit }')
+    if [[ -n "$name" ]]; then
+        echo "$name"
+        return
+    fi
     for edid in "$DRM_SYSFS"/card*-eDP-*/edid "$DRM_SYSFS"/card*-LVDS-*/edid "$DRM_SYSFS"/card*-DSI-*/edid; do
         [[ -s "$edid" ]] || continue
         name=$(xrandr --prop 2>/dev/null | awk -v want="$(od -An -v -tx1 "$edid" | tr -d ' \n' | cut -c1-256)" '
@@ -59,6 +66,10 @@ XRANDR_STATE="$(xrandr 2>/dev/null)"
 INTERNAL_PANEL="$(internal_panel_output "$XRANDR_STATE")"
 EXTERNAL_OUTPUT=$(awk -v panel="$INTERNAL_PANEL" '/ connected/ && $1 != panel {print $1; exit}' <<< "$XRANDR_STATE")
 PANEL_OFF=false
+PANEL_FAILED=0
+if [[ -n "$INTERNAL_PANEL" ]]; then
+    echo "[hippos-display-setup] internal panel $INTERNAL_PANEL, lid $(lid_closed && echo closed || echo open)"
+fi
 if [[ -n "$INTERNAL_PANEL" && -n "$EXTERNAL_OUTPUT" && "${_CRT_ENABLED}" != "true" && "${_CRT_ACTIVE}" != "true" ]] \
         && [[ "$(hippos-settings get system.session 2>/dev/null)" != desktop ]] && lid_closed; then
     PANEL_OFF=true
@@ -103,12 +114,20 @@ if [[ "${_CRT_ENABLED}" != "true" && "${_CRT_ACTIVE}" != "true" ]]; then
 fi
 
 if [[ "$PANEL_OFF" == true ]]; then
-    xrandr --output "$INTERNAL_PANEL" --off 2>/dev/null \
-        && echo "[hippos-display-setup] lid closed, $INTERNAL_PANEL off"
+    if err=$(xrandr --output "$INTERNAL_PANEL" --off 2>&1); then
+        echo "[hippos-display-setup] lid closed, $INTERNAL_PANEL off"
+    else
+        echo "[hippos-display-setup] could not turn $INTERNAL_PANEL off: $err" >&2
+        PANEL_FAILED=1
+    fi
 elif [[ -n "$INTERNAL_PANEL" && "$INTERNAL_PANEL" != "$OUTPUT" ]] \
         && grep -qE "^${INTERNAL_PANEL} connected (primary )?\(" <<< "$XRANDR_STATE"; then
-    xrandr --output "$INTERNAL_PANEL" --preferred --right-of "$OUTPUT" 2>/dev/null \
-        && echo "[hippos-display-setup] lid open, $INTERNAL_PANEL back on"
+    if err=$(xrandr --output "$INTERNAL_PANEL" --preferred --right-of "$OUTPUT" 2>&1); then
+        echo "[hippos-display-setup] lid open, $INTERNAL_PANEL back on"
+    else
+        echo "[hippos-display-setup] could not turn $INTERNAL_PANEL back on: $err" >&2
+        PANEL_FAILED=1
+    fi
 fi
 
 case "$(hippos-settings get display.rgb_range 2>/dev/null || true)" in
@@ -160,3 +179,5 @@ if [[ "${_OVERSCAN_ON}" == "true" ]]; then
 fi
 
 /usr/lib/hippos/hippos-brightness boot 2>/dev/null || true
+
+exit "$PANEL_FAILED"
