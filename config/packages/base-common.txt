@@ -254,5 +254,6 @@ libnss-mdns
 # Session tools used by HippOS outside the desktop
 dbus-user-session
 libnotify-bin
+zenity
 scrot
 python3-pyudev

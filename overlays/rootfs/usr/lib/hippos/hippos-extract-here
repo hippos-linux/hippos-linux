@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+TAR_SUFFIXES = ('.tar', '.tar.gz', '.tgz', '.tar.bz2', '.tbz', '.tbz2', '.tar.xz', '.txz',
+                '.tar.zst', '.tzst', '.tar.lz', '.tar.lzma')
+PROGRESS = re.compile(rb'(\d{1,3})%')
+WRONG_PASSWORD = 'Wrong password'
+
+
+def is_tar(archive: Path) -> bool:
+    return archive.name.lower().endswith(TAR_SUFFIXES)
+
+
+def extract_command(archive: Path, password: str = '') -> list[str]:
+    if is_tar(archive):
+        return ['tar', '-xf', str(archive), '-C', str(archive.parent)]
+    return ['7z', 'x', f'-p{password}', '-aou', '-bsp1', '-bso0', '-bse2',
+            f'-o{archive.parent}', str(archive)]
+
+
+def last_percent(chunk: bytes) -> int | None:
+    found = PROGRESS.findall(chunk)
+    return min(100, int(found[-1])) if found else None
+
+
+def error_summary(stderr: str) -> str:
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    useful = [line for line in lines if 'ERROR' in line.upper() or 'space' in line.lower()
+              or 'Cannot' in line or 'Wrong' in line] or lines
+    return '\n'.join(useful[-6:]) or 'The archive could not be extracted.'
+
+
+class Extraction:
+    def __init__(self, archive: Path, on_progress, on_done):
+        self.archive = archive
+        self.on_progress = on_progress
+        self.on_done = on_done
+        self.process: subprocess.Popen | None = None
+        self.cancelled = False
+        self.finished = False
+
+    def start(self, password: str = '') -> None:
+        self.finished = False
+        threading.Thread(target=self._run, args=(password,), daemon=True).start()
+
+    def cancel(self) -> None:
+        self.cancelled = True
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+
+    def _run(self, password: str) -> None:
+        self.process = subprocess.Popen(extract_command(self.archive, password),
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE)
+        stderr_reader = threading.Thread(target=self._read_stderr, daemon=True)
+        self.stderr = b''
+        stderr_reader.start()
+        while chunk := self.process.stdout.read1(4096):
+            percent = last_percent(chunk)
+            if percent is not None:
+                self.on_progress(percent)
+        code = self.process.wait()
+        stderr_reader.join()
+        self.process.stdout.close()
+        self.process.stderr.close()
+        self.finished = True
+        self.on_done(code, self.stderr.decode(errors='replace'))
+
+    def _read_stderr(self) -> None:
+        self.stderr = self.process.stderr.read()
+
+
+class ExtractWindow:
+    def __init__(self, archives: list[Path]):
+        from gi.repository import GLib, Gtk, Pango
+        self.GLib, self.Gtk = GLib, Gtk
+        self.archives = archives
+        self.index = -1
+        self.failures: list[str] = []
+        self.current: Extraction | None = None
+
+        self.window = Gtk.Window(title='Extract Here')
+        self.window.set_default_size(480, -1)
+        self.window.set_resizable(False)
+        self.window.connect('delete-event', self._on_close)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=18)
+        self.label = Gtk.Label(xalign=0)
+        self.label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        self.bar = Gtk.ProgressBar(show_text=True)
+        cancel = Gtk.Button(label='Cancel')
+        cancel.connect('clicked', self._on_close)
+        buttons = Gtk.Box(halign=Gtk.Align.END)
+        buttons.add(cancel)
+        for widget in (self.label, self.bar, buttons):
+            box.add(widget)
+        self.window.add(box)
+        self.window.show_all()
+        self._next()
+
+    def _next(self) -> None:
+        self.index += 1
+        if self.index >= len(self.archives):
+            self._finish()
+            return
+        archive = self.archives[self.index]
+        self.label.set_text(f'Extracting {archive.name}')
+        self.bar.set_fraction(0)
+        self.bar.set_text(None)
+        self.current = Extraction(archive, self._progress, self._done)
+        if is_tar(archive):
+            self.GLib.timeout_add(150, self._pulse, self.current)
+        self.current.start()
+
+    def _pulse(self, extraction: Extraction) -> bool:
+        if extraction is not self.current or extraction.finished:
+            return False
+        self.bar.pulse()
+        return True
+
+    def _progress(self, percent: int) -> None:
+        self.GLib.idle_add(self.bar.set_fraction, percent / 100)
+
+    def _done(self, code: int, stderr: str) -> None:
+        self.GLib.idle_add(self._handle_done, self.current, code, stderr)
+
+    def _handle_done(self, extraction: Extraction, code: int, stderr: str) -> None:
+        if extraction.cancelled:
+            self.Gtk.main_quit()
+            return
+        if code != 0 and WRONG_PASSWORD in stderr:
+            password = self._ask_password(extraction.archive)
+            if password is not None:
+                self.bar.set_fraction(0)
+                extraction.start(password)
+                return
+            self.failures.append(f'{extraction.archive.name}: no password given.')
+        elif code != 0:
+            self.failures.append(f'{extraction.archive.name}:\n{error_summary(stderr)}')
+        self._next()
+
+    def _ask_password(self, archive: Path) -> str | None:
+        Gtk = self.Gtk
+        dialog = Gtk.Dialog(title='Password needed', transient_for=self.window, modal=True)
+        dialog.add_buttons('Cancel', Gtk.ResponseType.CANCEL, 'Extract', Gtk.ResponseType.OK)
+        dialog.set_default_response(Gtk.ResponseType.OK)
+        entry = Gtk.Entry(visibility=False, activates_default=True)
+        area = dialog.get_content_area()
+        area.set_spacing(12)
+        area.set_border_width(12)
+        area.add(Gtk.Label(label=f'{archive.name} is protected by a password.', xalign=0))
+        area.add(entry)
+        dialog.show_all()
+        response = dialog.run()
+        password = entry.get_text()
+        dialog.destroy()
+        return password if response == Gtk.ResponseType.OK else None
+
+    def _finish(self) -> None:
+        if self.failures:
+            Gtk = self.Gtk
+            self.window.hide()
+            dialog = Gtk.MessageDialog(message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.OK,
+                                       text='Extraction failed')
+            dialog.format_secondary_text('\n\n'.join(self.failures))
+            dialog.run()
+            dialog.destroy()
+        self.Gtk.main_quit()
+
+    def _on_close(self, *_args) -> bool:
+        if self.current:
+            self.current.cancel()
+        else:
+            self.Gtk.main_quit()
+        return True
+
+
+def main(argv: list[str]) -> int:
+    archives = [Path(arg).resolve() for arg in argv if Path(arg).is_file()]
+    if not archives:
+        print(__doc__.strip(), file=sys.stderr)
+        return 1
+    import gi
+    gi.require_version('Gtk', '3.0')
+    from gi.repository import Gtk
+    ExtractWindow(archives)
+    Gtk.main()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

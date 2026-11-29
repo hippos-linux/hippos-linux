@@ -240,6 +240,14 @@ if version_lt "$APPLIED" "0.7.4" && [[ ! -f /userdata/system/.root-password-cust
     printf 'linux\nlinux\n' | smbpasswd -s -a hippos >/dev/null
 fi
 
+EXTRACT_ACTION=/userdata/system/.config/pcmanfm-qt/default/actions/extract-here.desktop
+if version_lt "$APPLIED" "0.7.5" && grep -qxF "Exec=sh -c 'cd \"\$(dirname \"%f\")\" && 7z x \"%f\"'" "${EXTRACT_ACTION}" 2>/dev/null; then
+    log "0.7.5: Extract Here shows progress and errors"
+    sed -i -e 's|^Exec=.*|Exec=/usr/lib/hippos/hippos-extract-here %F|' \
+        -e '/^MimeType=/s|$|application/x-compressed-tar;application/x-bzip-compressed-tar;application/x-xz-compressed-tar;application/x-zstd-compressed-tar;|' \
+        "${EXTRACT_ACTION}"
+fi
+
 HIPPOS_CONFIG=/userdata/system/configs/hippos
 mkdir -p "${HIPPOS_CONFIG}"
 for name in external-roms.conf roms-sources.conf ignored-storage-devices.txt current-storage.conf; do
