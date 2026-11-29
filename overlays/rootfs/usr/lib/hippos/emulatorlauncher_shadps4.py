@@ -116,13 +116,15 @@ def _shadps4_base_config(display_resolution: Optional[tuple[int, int]]) -> dict[
 def write_shadps4_config(ctx: LaunchContext) -> None:
     conf = _load_effective_hippos_conf()
     display_resolution = _display_resolution_from_conf(conf)
-    config = _read_toml(SHADPS4_TOML) or _shadps4_base_config(display_resolution)
-    if not config:
-        config = _shadps4_base_config(display_resolution)
-
     SHADPS4_RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
     if SHADPS4_BUNDLE_DIR.exists():
         _sync_tree(SHADPS4_BUNDLE_DIR, SHADPS4_RUNTIME_DIR)
+
+    user_dir = SHADPS4_RUNTIME_DIR / 'user'
+    if not user_dir.is_dir():
+        user_dir = SHADPS4_RUNTIME_DIR / 'shadPS4'
+    config_path = user_dir / 'config.toml'
+    config = _read_toml(config_path) or _read_toml(SHADPS4_TOML) or _shadps4_base_config(display_resolution)
 
     for section, defaults in _shadps4_base_config(display_resolution).items():
         section_config = config.setdefault(section, {})
@@ -134,6 +136,13 @@ def write_shadps4_config(ctx: LaunchContext) -> None:
     general['autoUpdate'] = False
     general['enableDiscordRPC'] = False
     general['userName'] = 'HippOS'
+    if not general.get('sysModulesPath'):
+        for modules in (USERDATA / 'bios' / 'shadps4' / 'sys_modules',
+                        USERDATA / 'bios' / 'ps4' / 'sys_modules',
+                        USERDATA / 'bios' / 'sys_modules'):
+            if modules.is_dir() and any(modules.iterdir()):
+                general['sysModulesPath'] = str(modules)
+                break
 
     gpu = config.setdefault('GPU', {})
     gpu['Fullscreen'] = True
@@ -161,10 +170,10 @@ def write_shadps4_config(ctx: LaunchContext) -> None:
     lang_value = _game_value(conf, ctx, 'shadps4_console_lang', '')
     settings['consoleLanguage'] = int(lang_value) if lang_value else 1
 
-    SHADPS4_USER_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    user_dir.mkdir(parents=True, exist_ok=True)
     SHADPS4_SAVES.mkdir(parents=True, exist_ok=True)
     SHADPS4_ROM_DIR.mkdir(parents=True, exist_ok=True)
-    _write_toml(SHADPS4_TOML, config)
+    _write_toml(config_path, config)
 
 def launch_shadps4(ctx: LaunchContext) -> int:
     bin_path = _require_emulator_bin('shadps4')
