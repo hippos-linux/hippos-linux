@@ -10,7 +10,7 @@ from emulatorlauncher_shared import (
     _conf_bool,
     _conf_value,
     _ensure_section,
-    _find_emulator_bin,
+    _require_emulator_bin,
     _game_value,
     _load_effective_hippos_conf,
     _load_hippos_conf,
@@ -221,7 +221,7 @@ def _write_settings(family: DuckStationFamily, ctx: LaunchContext) -> None:
     settings.set('Hotkeys', 'SelectNextSaveStateSlot', 'Keyboard/F4')
     settings.set('Hotkeys', 'Screenshot', 'Keyboard/F10')
     settings.set('Hotkeys', 'Rewind', 'Keyboard/F5')
-    settings.set('Hotkeys', 'OpenPauseMenu', 'Keyboard/F7')
+    settings.set('Hotkeys', 'OpenPauseMenu', 'Keyboard/Escape')
     settings.set('Hotkeys', 'ChangeDisc', 'Keyboard/F8')
     if settings.has_option('Hotkeys', 'OpenQuickMenu'):
         settings.remove_option('Hotkeys', 'OpenQuickMenu')
@@ -252,10 +252,7 @@ def _write_settings(family: DuckStationFamily, ctx: LaunchContext) -> None:
 
 def launch_family(family: DuckStationFamily, ctx: LaunchContext,
                   on_output_line: Optional[Callable[[str], None]] = None) -> int:
-    bin_path = _find_emulator_bin(*family.binaries)
-    if bin_path is None:
-        _log.error("%s not found", family.display_name)
-        return 1
+    bin_path = _require_emulator_bin(*family.binaries)
 
     (SAVES / ctx.system).mkdir(parents=True, exist_ok=True)
     _write_settings(family, ctx)

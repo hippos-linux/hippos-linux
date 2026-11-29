@@ -30,7 +30,11 @@ only in build dates and build IDs, keep the current file.
 ## Updates
 
 The daily emulator build syncs this package at most once every 7 days (`INCREMENTAL_SYNCS` in
-`build/build-emulators.sh`). Its version is a hash of the staged files, so devices are offered an update
-only when something in the package changed.
+`build/build-emulators.sh`). Cores and core info are refreshed only when the RetroArch release tag or the
+package inputs change (the OpenCDi tag, `build.sh`, `retroarch.emulator.yml`, `core-build-identity.py`,
+`libretro_cores.py`), every `CORE_REFRESH_DAYS` days (30) otherwise, or when the build runs with `--force`.
+The version is the RetroArch tag plus a hash of the staged files, so devices are offered an update only when a
+refresh changed something. A build where a core or OpenCDi failed is retried on the next run.
 
-To rebuild RetroArch at the same tag, delete `retroarch-core-etags/retroarch.built` next to the artifacts.
+RetroArch is rebuilt when its release tag or `RETROARCH_CONFIGURE_FLAGS` in `build.sh` changes. To rebuild it
+anyway, delete `retroarch-core-etags/retroarch.built` next to the artifacts.

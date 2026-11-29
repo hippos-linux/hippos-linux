@@ -11,7 +11,7 @@ from emulatorlauncher_shared import (
     _build_game_env,
     _conf_value,
     _ensure_section,
-    _find_emulator_bin,
+    _require_emulator_bin,
     _load_es_input_configs,
     _load_hippos_conf,
     _log,
@@ -206,10 +206,7 @@ def _hosted_room(bin_path: Path, ctx: LaunchContext) -> Iterator[None]:
         room.wait()
 
 def launch_azahar(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('azahar')
-    if bin_path is None:
-        _log.error("azahar not found")
-        return 1
+    bin_path = _require_emulator_bin('azahar')
     (SAVES / ctx.system).mkdir(parents=True, exist_ok=True)
     conf = _load_hippos_conf()
     _write_azahar_config(conf)

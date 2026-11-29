@@ -14,7 +14,7 @@ from emulatorlauncher_shared import (
     LaunchContext,
     _build_game_env,
     _conf_value,
-    _find_emulator_bin,
+    _require_emulator_bin,
     _load_es_input_configs,
     _load_hippos_conf,
     _log,
@@ -32,10 +32,7 @@ def launch_dosbox_staging(ctx: LaunchContext) -> int:
     rom  = ctx.rom
     (SAVES / ctx.system).mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin('dosbox-staging', 'dosbox')
-    if bin_path is None:
-        _log.error("dosbox-staging: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('dosbox-staging', 'dosbox')
 
     cmd: list[str] = [str(bin_path), '--fullscreen']
     drive = rom if rom.is_dir() else rom.parent
@@ -156,10 +153,7 @@ def launch_dosbox_x(ctx: LaunchContext) -> int:
     rom  = ctx.rom
     (SAVES / ctx.system).mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin('dosbox-x')
-    if bin_path is None:
-        _log.error("dosbox-x: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('dosbox-x')
     if ctx.system == 'win98':
         return _launch_dosbox_x_win9x(ctx, bin_path)
 
@@ -211,10 +205,7 @@ def launch_hatari(ctx: LaunchContext) -> int:
     rom  = ctx.rom
     (SAVES / ctx.system).mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin('hatari')
-    if bin_path is None:
-        _log.error("hatari: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('hatari')
 
     machine = _conf_value(conf, 'hatari.machine', 'st')
     if machine not in _HATARI_MACHINES:
@@ -294,10 +285,7 @@ def launch_scummvm(ctx: LaunchContext) -> int:
     for directory in (saves_dir, extra_dir, cfg_dir, SCREENSHOTS):
         directory.mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin('scummvm')
-    if bin_path is None:
-        _log.error("scummvm: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('scummvm')
 
     ini = cfg_dir / 'scummvm.ini'
     if not ini.exists():
@@ -344,10 +332,7 @@ def launch_mupen64plus(ctx: LaunchContext) -> int:
     saves_dir.mkdir(parents=True, exist_ok=True)
     cfg_dir.mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin('mupen64plus')
-    if bin_path is None:
-        _log.error("mupen64plus: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('mupen64plus')
 
     cfg_file = cfg_dir / 'mupen64plus-custom.ini'
     parser = configparser.ConfigParser(strict=False)
@@ -457,10 +442,7 @@ def launch_fsuae(ctx: LaunchContext) -> int:
     cfg_dir.mkdir(parents=True, exist_ok=True)
     saves_dir.mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin('fsuae')
-    if bin_path is None:
-        _log.error("fs-uae: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('fsuae')
 
     model = _conf_value(conf, f'{ctx.system}.fsuae_model', '')
     if not model:
@@ -496,10 +478,7 @@ def launch_fsuae(ctx: LaunchContext) -> int:
 _BASILISK2_ROM_DIR = BIOS / 'macintosh'
 
 def launch_basilisk2(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('basilisk2')
-    if bin_path is None:
-        _log.error("basilisk2: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('basilisk2')
     mac_rom = next((path for path in sorted(_BASILISK2_ROM_DIR.glob('*'))
                     if path.suffix.lower() == '.rom'), None)
     if mac_rom is None:
@@ -621,10 +600,7 @@ def launch_openmsx(ctx: LaunchContext) -> int:
     cfg_dir.mkdir(parents=True, exist_ok=True)
     saves_dir.mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin('openmsx')
-    if bin_path is None:
-        _log.error("openmsx: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('openmsx')
 
     system_share = bin_path.parent.parent / 'share'
     share_dir = _openmsx_write_settings(cfg_dir, system_share, ctx.controllers)

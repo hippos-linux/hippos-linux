@@ -12,7 +12,7 @@ from emulatorlauncher_shared import (
     _conf_bool,
     _conf_value,
     _ensure_section,
-    _find_emulator_bin,
+    _require_emulator_bin,
     _load_hippos_conf,
     _log,
     _new_ini_parser,
@@ -226,10 +226,7 @@ def find_bios_dir(flavor: Pcsx2Flavor, bios_file: Optional[str]) -> Optional[Pat
     return None
 
 def _run_pcsx2(flavor: Pcsx2Flavor, ctx: LaunchContext, bios_file: Optional[str] = None) -> int:
-    bin_path = _find_emulator_bin(flavor.name)
-    if bin_path is None:
-        _log.error("%s not found", flavor.name)
-        return 1
+    bin_path = _require_emulator_bin(flavor.name)
     bios_dir = find_bios_dir(flavor, bios_file)
     if bios_dir is None:
         wanted = bios_file or 'PS2 BIOS'

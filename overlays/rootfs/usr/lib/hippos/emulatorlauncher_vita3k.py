@@ -11,7 +11,7 @@ from emulatorlauncher_shared import (
     _build_game_env,
     _conf_int,
     _conf_value,
-    _find_emulator_bin,
+    _require_emulator_bin,
     _load_hippos_conf,
     _log,
     _run_game_command,
@@ -101,10 +101,7 @@ def _install_missing_firmware(bin_path: Path, env: dict[str, str], pref_dir: Pat
                        env=env, cwd=bin_path.parent, check=False)
 
 def launch_vita3k(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('vita3k')
-    if bin_path is None:
-        _log.error("vita3k not found")
-        return 1
+    bin_path = _require_emulator_bin('vita3k')
     conf = _load_hippos_conf()
     env = _build_game_env(conf, ctx)
     env['SDL_JOYSTICK_HIDAPI'] = '0'

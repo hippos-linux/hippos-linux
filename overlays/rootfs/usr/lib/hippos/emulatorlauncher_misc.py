@@ -13,7 +13,6 @@ from emulatorlauncher_shared import (
     _build_game_env,
     _conf_bool,
     _conf_value,
-    _find_emulator_bin,
     _load_es_input_configs,
     _load_hippos_conf,
     _log,
@@ -334,10 +333,7 @@ def launch_x16emu(ctx: LaunchContext) -> int:
     return result.returncode
 
 def launch_ioquake3(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('ioquake3')
-    if bin_path is None:
-        _log.error("ioquake3 not installed")
-        return 1
+    bin_path = _require_emulator_bin('ioquake3')
     conf = _load_hippos_conf()
     cmd: list[str] = [str(bin_path)]
     try:
@@ -397,10 +393,7 @@ def launch_lexaloffle(ctx: LaunchContext) -> int:
     return result.returncode
 
 def launch_uqm(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('urquan', 'uqm')
-    if bin_path is None:
-        _log.error("uqm (urquan) not installed")
-        return 1
+    bin_path = _require_emulator_bin('urquan', 'uqm')
     saves_dir = SAVES / 'uqm'
     roms_dir = USERDATA / 'roms' / 'uqm'
     for d in (saves_dir / 'teams', saves_dir / 'save'):
@@ -414,10 +407,7 @@ def launch_uqm(ctx: LaunchContext) -> int:
     return result.returncode
 
 def launch_redream(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('redream')
-    if bin_path is None:
-        _log.error("redream not installed")
-        return 1
+    bin_path = _require_emulator_bin('redream')
     (SAVES / ctx.system).mkdir(parents=True, exist_ok=True)
     conf      = _load_hippos_conf()
     profiles  = _load_es_input_configs()
@@ -488,10 +478,7 @@ def launch_redream(ctx: LaunchContext) -> int:
 
 def launch_corsixth(ctx: LaunchContext) -> int:
     import locale
-    bin_path = _find_emulator_bin('corsixth', 'corsix-th', 'CorsixTH')
-    if bin_path is None:
-        _log.error("corsixth not installed")
-        return 1
+    bin_path = _require_emulator_bin('corsixth', 'corsix-th', 'CorsixTH')
     cfg_dir      = CONFIGS / 'corsixth'
     cfg_dir.mkdir(parents=True, exist_ok=True)
     cfg_file     = cfg_dir / 'config.txt'
@@ -593,10 +580,7 @@ def _gzdoom_write_ini(path: Path, sections: dict[str, dict[str, str]]) -> None:
 
 def launch_gzdoom(ctx: LaunchContext) -> int:
     import shlex as _shlex
-    bin_path = _find_emulator_bin('gzdoom')
-    if bin_path is None:
-        _log.error("gzdoom not installed")
-        return 1
+    bin_path = _require_emulator_bin('gzdoom')
     (SAVES / ctx.system).mkdir(parents=True, exist_ok=True)
     conf    = _load_hippos_conf()
     profiles = _load_es_input_configs()

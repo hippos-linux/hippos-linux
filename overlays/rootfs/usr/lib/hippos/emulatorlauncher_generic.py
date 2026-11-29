@@ -25,6 +25,7 @@ from emulatorlauncher_shared import (
     _run_game_command,
     _dos_folder_program,
     _require_emulator_bin,
+    EmulatorNotInstalled,
 )
 
 from libretro_cores import REPLACED_CORES, core_file_names
@@ -33,6 +34,8 @@ from HipposPaths import BIOS, CHEATS, CONFIGS, EMULATORS_ROOT, RETROARCH_ROOT, S
 from emulatorlauncher_registry import Emulator, lookup, register
 
 def launch_libretro(ctx: LaunchContext) -> int:
+    if not RETROARCH_BIN.is_file():
+        raise EmulatorNotInstalled('retroarch')
     if not ctx.core:
         _log.error("No core configured for system '%s'", ctx.system)
         return 1

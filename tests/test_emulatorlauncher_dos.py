@@ -43,7 +43,7 @@ class StagingFolderTests(unittest.TestCase):
         (game / 'dosbox.conf').write_text('')
         ctx = SimpleNamespace(rom=game, system='dos')
         run = mock.Mock(return_value=SimpleNamespace(returncode=0))
-        with mock.patch.object(computers, '_find_emulator_bin', return_value=Path('/bin/dosbox')), \
+        with mock.patch.object(computers, '_require_emulator_bin', return_value=Path('/bin/dosbox')), \
                 mock.patch.object(computers, '_load_hippos_conf', return_value={}), \
                 mock.patch.object(computers, '_build_game_env', return_value={}), \
                 mock.patch.object(computers, '_run_game_command', run), \

@@ -506,9 +506,8 @@ def _find_emulator_bin_in_package(package: str, *binary_names: str) -> Optional[
 
 class EmulatorNotInstalled(Exception):
     def __init__(self, package: str) -> None:
-        super().__init__(
-            f"Emulator '{package}' not installed. Expected binary in {EMULATORS_ROOT}/{package} or system PATH"
-        )
+        super().__init__("This emulator is missing. Update emulators in Updates & Downloads, then try again.")
+        self.package = package
 
 def _require_emulator_bin(*names: str) -> Path:
     bin_path = _find_emulator_bin(*names)

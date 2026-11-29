@@ -11,7 +11,7 @@ from emulatorlauncher_shared import (
     _conf_bool,
     _conf_value,
     _ensure_section,
-    _find_emulator_bin,
+    _require_emulator_bin,
     _load_es_input_configs,
     _load_hippos_conf,
     _log,
@@ -233,10 +233,7 @@ def _write_ppsspp_controls(ctx: LaunchContext) -> None:
     _log.info("Wrote PPSSPP controls: %s", PPSSPP_CONTROLS_INI)
 
 def launch_ppsspp(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('ppsspp')
-    if bin_path is None:
-        _log.error("ppsspp not found")
-        return 1
+    bin_path = _require_emulator_bin('ppsspp')
     (SAVES / ctx.system).mkdir(parents=True, exist_ok=True)
     conf = _load_hippos_conf()
     _write_ppsspp_config(conf)

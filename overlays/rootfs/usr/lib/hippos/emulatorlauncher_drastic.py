@@ -9,7 +9,7 @@ from emulatorlauncher_shared import (
     LaunchContext,
     _build_game_env,
     _conf_value,
-    _find_emulator_bin,
+    _require_emulator_bin,
     _load_es_input_configs,
     _load_hippos_conf,
     _log,
@@ -117,10 +117,7 @@ def _write_drastic_cfg(ctx: LaunchContext, conf: dict[str, str]) -> None:
     DRASTIC_CFG.write_text(''.join(f'{key} = {value}\n' for key, value in config.items()), encoding='ascii')
 
 def launch_drastic(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('drastic')
-    if bin_path is None:
-        _log.error("drastic not found")
-        return 1
+    bin_path = _require_emulator_bin('drastic')
     _sync_drastic_home(bin_path)
     conf = _load_hippos_conf()
     _write_drastic_cfg(ctx, conf)

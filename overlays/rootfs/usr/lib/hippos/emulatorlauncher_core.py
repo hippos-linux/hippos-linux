@@ -21,7 +21,6 @@ from emulatorlauncher_shared import (
     _conf_value,
     _display_resolution_from_conf,
     _ensure_section,
-    _find_emulator_bin,
     _load_effective_hippos_conf,
     _load_es_input_configs,
     _load_hippos_conf,
@@ -243,7 +242,7 @@ def _write_dolphin_config(ctx: LaunchContext) -> None:
 
     _write_dolphin_controller_configs(ctx, profiles)
     if ctx.system == 'wii':
-        _write_dolphin_wii_controller_configs(ctx, profiles)
+        _write_dolphin_wii_controller_configs(ctx, profiles, conf)
 
 def dolphin_netplay_join_args(netplay: NetplaySession) -> list[str]:
     if netplay.session:
@@ -611,10 +610,7 @@ def flycast_netplay_args(netplay: NetplaySession) -> list[str]:
     return ['-config', ','.join(f'network:{key}={value}' for key, value in settings.items())]
 
 def _launch_flycast(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('flycast')
-    if bin_path is None:
-        _log.error("flycast not found")
-        return 1
+    bin_path = _require_emulator_bin('flycast')
 
     (SAVES / ctx.system).mkdir(parents=True, exist_ok=True)
     _write_flycast_config(ctx)
@@ -682,13 +678,9 @@ DOLPHIN_GC_MAPPING: dict[str, str] = {
     'l2': 'Triggers/L',
     'r2': 'Triggers/R',
     'joystick1up': 'Main Stick/Up',
-    'joystick1down': 'Main Stick/Down',
     'joystick1left': 'Main Stick/Left',
-    'joystick1right': 'Main Stick/Right',
     'joystick2up': 'C-Stick/Up',
-    'joystick2down': 'C-Stick/Down',
     'joystick2left': 'C-Stick/Left',
-    'joystick2right': 'C-Stick/Right',
     'hotkey': 'Buttons/Hotkey',
 }
 
@@ -708,15 +700,74 @@ DOLPHIN_WII_MAPPING: dict[str, str] = {
     'l2':            'Nunchuk/Buttons/C',
     'r2':            'Nunchuk/Buttons/Z',
     'joystick1up':   'Nunchuk/Stick/Up',
-    'joystick1down': 'Nunchuk/Stick/Down',
     'joystick1left': 'Nunchuk/Stick/Left',
-    'joystick1right':'Nunchuk/Stick/Right',
     'joystick2up':   'IR/Up',
-    'joystick2down': 'IR/Down',
     'joystick2left': 'IR/Left',
-    'joystick2right':'IR/Right',
     'hotkey':        'Buttons/Hotkey',
 }
+
+DOLPHIN_WII_SIDEWAYS_BUTTONS: dict[str, str] = {
+    'x': 'Buttons/B',
+    'y': 'Buttons/A',
+    'a': 'Buttons/2',
+    'b': 'Buttons/1',
+    'l2': 'Shake/Z',
+    'r2': '',
+}
+
+DOLPHIN_WII_CLASSIC_MAPPING: dict[str, str] = {
+    'a': 'Classic/Buttons/A',
+    'b': 'Classic/Buttons/B',
+    'x': 'Classic/Buttons/X',
+    'y': 'Classic/Buttons/Y',
+    'start': 'Classic/Buttons/+',
+    'select': 'Classic/Buttons/-',
+    'up': 'Classic/D-Pad/Up',
+    'down': 'Classic/D-Pad/Down',
+    'left': 'Classic/D-Pad/Left',
+    'right': 'Classic/D-Pad/Right',
+    'joystick1up': 'Classic/Left Stick/Up',
+    'joystick1left': 'Classic/Left Stick/Left',
+    'joystick2up': 'Classic/Right Stick/Up',
+    'joystick2left': 'Classic/Right Stick/Left',
+}
+
+DOLPHIN_WII_CLASSIC_SHOULDERS: dict[str, dict[str, str]] = {
+    'cc':  {'pageup': 'Classic/Buttons/ZL', 'pagedown': 'Classic/Buttons/ZR',
+            'l2': 'Classic/Triggers/L', 'r2': 'Classic/Triggers/R'},
+    'pro': {'pageup': 'Classic/Triggers/L', 'pagedown': 'Classic/Triggers/R',
+            'l2': 'Classic/Buttons/ZL', 'r2': 'Classic/Buttons/ZR'},
+}
+
+DOLPHIN_WII_SIDEWAYS_STICK2: dict[str, tuple[str, str]] = {
+    'side': ('Tilt/Forward', 'Tilt/Left'),
+    'it': ('Tilt/Forward', 'Tilt/Left'),
+    'is': ('Swing/Up', 'Swing/Left'),
+    'in': ('Nunchuk/Stick/Up', 'Nunchuk/Stick/Left'),
+}
+
+DOLPHIN_STICK_OPPOSITES: dict[str, str] = {
+    'Main Stick/Up': 'Main Stick/Down',
+    'Main Stick/Left': 'Main Stick/Right',
+    'C-Stick/Up': 'C-Stick/Down',
+    'C-Stick/Left': 'C-Stick/Right',
+    'Nunchuk/Stick/Up': 'Nunchuk/Stick/Down',
+    'Nunchuk/Stick/Left': 'Nunchuk/Stick/Right',
+    'IR/Up': 'IR/Down',
+    'IR/Left': 'IR/Right',
+    'Swing/Up': 'Swing/Down',
+    'Swing/Left': 'Swing/Right',
+    'Tilt/Forward': 'Tilt/Backward',
+    'Tilt/Left': 'Tilt/Right',
+    'Classic/Left Stick/Up': 'Classic/Left Stick/Down',
+    'Classic/Left Stick/Left': 'Classic/Left Stick/Right',
+    'Classic/Right Stick/Up': 'Classic/Right Stick/Down',
+    'Classic/Right Stick/Left': 'Classic/Right Stick/Right',
+}
+
+DOLPHIN_STICK_INPUTS = ('joystick1up', 'joystick1left', 'joystick2up', 'joystick2left')
+
+DOLPHIN_MOUSE_POINTER = 'XInput2/0/Virtual core pointer'
 
 DOLPHIN_WHEEL_MAPPING: dict[str, str] = {
     'select': 'Buttons/Z',
@@ -734,7 +785,6 @@ DOLPHIN_WHEEL_MAPPING: dict[str, str] = {
     'r2': 'Main Stick/Up',
     'l2': 'Main Stick/Down',
     'joystick1left': 'Main Stick/Left',
-    'joystick1right': 'Main Stick/Right',
 }
 
 MUPEN_DEFAULT_MAPPING: dict[str, str] = {
@@ -827,23 +877,76 @@ def _write_dolphin_controller_configs(ctx: LaunchContext, profiles: ESProfiles) 
                 fh.write('Rumble/Motor/Range = -100.\n')
                 fh.write('Main Stick/Dead Zone = 0.\n')
 
-            for logical_name, target in mapping.items():
-                if not target:
-                    continue
-                binding = profile.inputs.get(logical_name)
-                if binding is None:
-                    continue
-                value = _es_binding_to_dolphin(binding, target, ctrl, profile)
-                if value is None:
-                    continue
-                fh.write(f'{target} = {value}\n')
+            _write_dolphin_bindings(fh, mapping, ctrl, profile)
             fh.write('\n')
 
-def _write_dolphin_wii_controller_configs(ctx: LaunchContext, profiles: ESProfiles) -> None:
+def _write_dolphin_bindings(fh, mapping: dict[str, str], ctrl: ControllerInfo, profile: ESControllerProfile) -> None:
+    for logical_name, target in mapping.items():
+        if not target:
+            continue
+        binding = profile.inputs.get(logical_name)
+        if binding is None:
+            continue
+        value = _es_binding_to_dolphin(binding, target, ctrl, profile)
+        if value is None:
+            continue
+        fh.write(f'{target} = {value}\n')
+        opposite = DOLPHIN_STICK_OPPOSITES.get(target)
+        if opposite and logical_name in DOLPHIN_STICK_INPUTS and binding.type == 'axis':
+            fh.write(f'{opposite} = {_dolphin_flip_axis(value)}\n')
+
+def _dolphin_flip_axis(value: str) -> str:
+    return value[:-2] + ('+' if value[-2] == '-' else '-') + value[-1]
+
+def _dolphin_wii_layout(conf: dict[str, str], ctx: LaunchContext) -> tuple[dict[str, str], dict[str, str]]:
+    mode = _game_value(conf, ctx, 'controller_mode', 'disabled')
+    mapping = dict(DOLPHIN_WII_MAPPING)
+    options = {'Extension': 'Nunchuk'}
+    if mode in DOLPHIN_WII_CLASSIC_SHOULDERS:
+        mapping.update(DOLPHIN_WII_CLASSIC_MAPPING)
+        mapping.update(DOLPHIN_WII_CLASSIC_SHOULDERS[mode])
+        options['Extension'] = 'Classic'
+    elif mode in DOLPHIN_WII_SIDEWAYS_STICK2:
+        mapping.update(DOLPHIN_WII_SIDEWAYS_BUTTONS)
+        mapping['joystick1up'], mapping['joystick1left'] = 'IR/Up', 'IR/Left'
+        mapping['joystick2up'], mapping['joystick2left'] = DOLPHIN_WII_SIDEWAYS_STICK2[mode]
+        options['Options/Sideways Wiimote'] = 'True'
+        if mode == 'in':
+            mapping['l2'], mapping['r2'] = 'Nunchuk/Buttons/C', 'Nunchuk/Buttons/Z'
+        else:
+            options['Extension'] = 'None'
+    if _game_bool(conf, ctx, 'mouseir', False):
+        for logical_name, target in mapping.items():
+            if target.startswith('IR/'):
+                mapping[logical_name] = ''
+    return mapping, options
+
+def _write_dolphin_wii_pointer_and_motion(fh, conf: dict[str, str], ctx: LaunchContext, ctrl: ControllerInfo, nsamepad: int) -> None:
+    if _game_bool(conf, ctx, 'mouseir', False):
+        for direction, cursor in (('Up', 'Y-'), ('Down', 'Y+'), ('Left', 'X-'), ('Right', 'X+')):
+            fh.write(f'IR/{direction} = `{DOLPHIN_MOUSE_POINTER}:Cursor {cursor}`\n')
+    if _game_bool(conf, ctx, 'dsmotion', False):
+        sensors = f'evdev/{nsamepad}/{ctrl.evdev_name} Motion Sensors'
+        for target, source in (('IMUGyroscope/Pitch Up', 'Gyro X-'), ('IMUGyroscope/Pitch Down', 'Gyro X+'),
+                               ('IMUGyroscope/Roll Left', 'Gyro Z-'), ('IMUGyroscope/Roll Right', 'Gyro Z+'),
+                               ('IMUGyroscope/Yaw Left', 'Gyro Y-'), ('IMUGyroscope/Yaw Right', 'Gyro Y+'),
+                               ('IMUAccelerometer/Left', 'Accel X-'), ('IMUAccelerometer/Right', 'Accel X+'),
+                               ('IMUAccelerometer/Forward', 'Accel Z-'), ('IMUAccelerometer/Backward', 'Accel Z+'),
+                               ('IMUAccelerometer/Up', 'Accel Y-'), ('IMUAccelerometer/Down', 'Accel Y+')):
+            fh.write(f'{target} = `{sensors}:{source}`\n')
+
+def _write_dolphin_wii_controller_configs(ctx: LaunchContext, profiles: ESProfiles, conf: dict[str, str]) -> None:
+    mapping, options = _dolphin_wii_layout(conf, ctx)
+    emulated = _game_value(conf, ctx, 'emulatedwiimotes', '1').lower() not in ('0', 'false', 'off')
     config_path = DOLPHIN_CONFIG_DIR / 'WiimoteNew.ini'
     config_path.parent.mkdir(parents=True, exist_ok=True)
     profile_counts: dict[str, int] = {}
     with config_path.open('w', encoding='utf-8') as fh:
+        if not emulated:
+            for slot in range(1, 5):
+                fh.write(f'[Wiimote{slot}]\nSource = 2\n\n')
+            return
+        written: set[int] = set()
         for ctrl in ctx.controllers:
             profile = _pick_es_profile(profiles, ctrl)
             device_name = ctrl.evdev_name
@@ -853,26 +956,18 @@ def _write_dolphin_wii_controller_configs(ctx: LaunchContext, profiles: ESProfil
                 _log.warning("No ES input profile matched controller %s (%s)", ctrl.name, ctrl.guid)
                 continue
 
-            section = f'Wiimote{ctrl.player}'
-            fh.write(f'[{section}]\n')
+            written.add(ctrl.player)
+            fh.write(f'[Wiimote{ctrl.player}]\n')
             fh.write(f'Device = evdev/{nsamepad}/{device_name}\n')
             fh.write('Source = 1\n')
-            fh.write('Extension = Nunchuk\n')
-
-            for logical_name, target in DOLPHIN_WII_MAPPING.items():
-                if not target:
-                    continue
-                binding = profile.inputs.get(logical_name)
-                if binding is None:
-                    continue
-                value = _es_binding_to_dolphin(binding, target, ctrl, profile)
-                if value is None:
-                    continue
-                fh.write(f'{target} = {value}\n')
+            for key, value in options.items():
+                fh.write(f'{key} = {value}\n')
+            _write_dolphin_bindings(fh, mapping, ctrl, profile)
+            _write_dolphin_wii_pointer_and_motion(fh, conf, ctx, ctrl, nsamepad)
             fh.write('\n')
 
         for slot in range(1, 5):
-            if not any(c.player == slot for c in ctx.controllers):
+            if slot not in written:
                 fh.write(f'[Wiimote{slot}]\n')
                 fh.write('Source = 0\n\n')
 

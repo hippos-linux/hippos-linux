@@ -56,7 +56,7 @@ class ControllerDeviceTests(unittest.TestCase):
     def test_dolphin_devices_use_kernel_name(self):
         with mock.patch.object(core, 'DOLPHIN_CONFIG_DIR', self.root):
             core._write_dolphin_controller_configs(self.ctx('gamecube'), self.profiles)
-            core._write_dolphin_wii_controller_configs(self.ctx('wii'), self.profiles)
+            core._write_dolphin_wii_controller_configs(self.ctx('wii'), self.profiles, {})
         for ini in ('GCPadNew.ini', 'WiimoteNew.ini'):
             text = (self.root / ini).read_text()
             self.assertIn(f'Device = evdev/0/{EVDEV_NAME}\n', text)
@@ -72,6 +72,46 @@ class ControllerDeviceTests(unittest.TestCase):
         self.assertIn('D-Pad/Left = `Axis 6-`\n', text)
         self.assertIn('Main Stick/Left = `Axis 0-`\n', text)
         self.assertIn('C-Stick/Up = `Axis 4-`\n', text)
+
+    def wii_config(self, conf):
+        with mock.patch.object(core, 'DOLPHIN_CONFIG_DIR', self.root):
+            core._write_dolphin_wii_controller_configs(self.ctx('wii'), self.profiles, conf)
+        return (self.root / 'WiimoteNew.ini').read_text().split('[Wiimote2]')[0]
+
+    def test_dolphin_sticks_get_both_directions(self):
+        with mock.patch.object(core, 'DOLPHIN_CONFIG_DIR', self.root):
+            core._write_dolphin_controller_configs(self.ctx('gamecube'), self.profiles)
+        text = (self.root / 'GCPadNew.ini').read_text()
+        self.assertIn('Main Stick/Right = `Axis 0+`\n', text)
+        self.assertIn('C-Stick/Down = `Axis 4+`\n', text)
+        wii = self.wii_config({})
+        self.assertIn('Extension = Nunchuk\n', wii)
+        self.assertIn('Nunchuk/Stick/Right = `Axis 0+`\n', wii)
+        self.assertIn('IR/Up = `Axis 4-`\n', wii)
+        self.assertIn('IR/Down = `Axis 4+`\n', wii)
+
+    def test_dolphin_wii_controller_modes(self):
+        sideways = self.wii_config({'wii.controller_mode': 'side'})
+        self.assertIn('Options/Sideways Wiimote = True\n', sideways)
+        self.assertIn('Extension = None\n', sideways)
+        self.assertIn('Buttons/2 = `Button 0`\n', sideways)
+        self.assertIn('IR/Right = `Axis 0+`\n', sideways)
+        self.assertIn('Tilt/Backward = `Axis 4+`\n', sideways)
+        classic = self.wii_config({'wii.controller_mode': 'pro'})
+        self.assertIn('Extension = Classic\n', classic)
+        self.assertIn('Classic/Buttons/A = `Button 0`\n', classic)
+        self.assertIn('Classic/Right Stick/Down = `Axis 4+`\n', classic)
+
+    def test_dolphin_wii_mouse_pointer_and_real_wiimotes(self):
+        mouse = self.wii_config({'wii.mouseir': '1'})
+        self.assertIn('IR/Up = `XInput2/0/Virtual core pointer:Cursor Y-`\n', mouse)
+        self.assertEqual(mouse.count('IR/Up ='), 1)
+        with mock.patch.object(core, 'DOLPHIN_CONFIG_DIR', self.root):
+            core._write_dolphin_wii_controller_configs(self.ctx('wii'), ESProfiles(launch=(), installed_file=None),
+                                                       {'wii.emulatedwiimotes': '0'})
+        real = (self.root / 'WiimoteNew.ini').read_text()
+        self.assertEqual(real.count('Source = 2\n'), 4)
+        self.assertNotIn('Device =', real)
 
     def test_dolphin_axes_fall_back_without_sysfs(self):
         pad = ControllerInfo(player=1, name=SDL_NAME, nb_axes=6)

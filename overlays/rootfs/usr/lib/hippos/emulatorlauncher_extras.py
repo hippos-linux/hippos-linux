@@ -11,7 +11,7 @@ from emulatorlauncher_shared import (
     _build_game_env,
     _conf_value,
     _ensure_section,
-    _find_emulator_bin,
+    _require_emulator_bin,
     _load_es_input_configs,
     _load_hippos_conf,
     _log,
@@ -62,10 +62,7 @@ def launch_xenia_edge(ctx: LaunchContext) -> int:
 
     _write_toml(toml_file, config)
 
-    bin_path = _find_emulator_bin('xenia-edge')
-    if bin_path is None:
-        _log.error("xenia-edge: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('xenia-edge')
 
     rom = ctx.rom
     if rom.suffix == '.xbox360':
@@ -92,10 +89,7 @@ def launch_ymir(ctx: LaunchContext) -> int:
     saves_dir.mkdir(parents=True, exist_ok=True)
     cfg_dir.mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin('ymir')
-    if bin_path is None:
-        _log.error("ymir: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('ymir')
 
     cfg_file = cfg_dir / 'Ymir.toml'
     if not cfg_file.exists():
@@ -124,10 +118,7 @@ def launch_xroar(ctx: LaunchContext) -> int:
     saves_dir.mkdir(parents=True, exist_ok=True)
     cfg_dir.mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin('xroar')
-    if bin_path is None:
-        _log.error("xroar: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('xroar')
 
     machine = _conf_value(conf, 'xroar.machine',
                           _XROAR_MACHINES.get(ctx.system, 'coco2bus'))
@@ -152,10 +143,7 @@ def launch_easyrpg(ctx: LaunchContext) -> int:
     save_dir.mkdir(parents=True, exist_ok=True)
     cfg_dir.mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin('easyrpg-player', 'easyrpg')
-    if bin_path is None:
-        _log.error("easyrpg: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('easyrpg-player', 'easyrpg')
 
     encoding = _conf_value(conf, f'{ctx.system}.encoding', 'auto')
     cmd = [
@@ -173,10 +161,7 @@ def launch_thextech(ctx: LaunchContext) -> int:
     saves_dir = SAVES / 'thextech'
     saves_dir.mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin('thextech')
-    if bin_path is None:
-        _log.error("thextech: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('thextech')
 
     cmd = [str(bin_path), '-u', str(saves_dir), '-c', str(ctx.rom)]
     env = _build_game_env(conf, ctx)
@@ -194,10 +179,7 @@ def launch_hypseus_singe(ctx: LaunchContext) -> int:
     cfg_dir.mkdir(parents=True, exist_ok=True)
     (SAVES / ctx.system).mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin('hypseus', 'hypseus-singe')
-    if bin_path is None:
-        _log.error("hypseus-singe: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('hypseus', 'hypseus-singe')
 
     gamepad_ini = _HYPSEUS_SHARE_DIR / 'hypinput_gamepad.ini'
     target_ini  = cfg_dir / 'hypinput.ini'
@@ -245,10 +227,7 @@ def launch_tic80(ctx: LaunchContext) -> int:
     saves_dir = SAVES / ctx.system
     saves_dir.mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin('tic80')
-    if bin_path is None:
-        _log.error("tic80: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('tic80')
 
     cmd = [str(bin_path), str(ctx.rom)]
     env = _build_game_env(conf, ctx)
@@ -267,10 +246,7 @@ def launch_ikemen(ctx: LaunchContext) -> int:
     rom  = ctx.rom
     game_dir = rom if rom.is_dir() else rom.parent
 
-    bin_path = _find_emulator_bin('Ikemen_GO', 'ikemen')
-    if bin_path is None:
-        _log.error("ikemen: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('Ikemen_GO', 'ikemen')
 
     cfg_path = game_dir / 'save' / 'config.json'
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
@@ -320,10 +296,7 @@ def launch_bigpemu(ctx: LaunchContext) -> int:
     saves_dir.mkdir(parents=True, exist_ok=True)
     cfg_dir.mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin('bigpemu')
-    if bin_path is None:
-        _log.error("bigpemu: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('bigpemu')
 
     cfg_file = cfg_dir / 'BigPEmuConfig.bigpcfg'
 
@@ -396,10 +369,7 @@ def launch_bigpemu(ctx: LaunchContext) -> int:
     return _run_game_command(ctx, cmd, env).returncode
 
 def launch_snes9x(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('snes9x')
-    if bin_path is None:
-        _log.error("snes9x: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('snes9x')
 
     cfg_file = CONFIGS / 'snes9x' / 'snes9x-qt.conf'
     cfg_file.parent.mkdir(parents=True, exist_ok=True)
@@ -416,10 +386,7 @@ def launch_snes9x(ctx: LaunchContext) -> int:
     return _run_game_command(ctx, [str(bin_path), str(ctx.rom)], env).returncode
 
 def launch_nanoboyadvance(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('nanoboyadvance')
-    if bin_path is None:
-        _log.error("nanoboyadvance: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('nanoboyadvance')
 
     toml_file = CONFIGS / 'NanoBoyAdvance' / 'config.toml'
     saves_dir = SAVES / 'nanoboyadvance'
@@ -452,10 +419,7 @@ def _move_sm2emu_dirs_to_keisho() -> None:
         old_ini.rename(new_ini)
 
 def launch_sm2emu(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('sm2-emu')
-    if bin_path is None:
-        _log.error("sm2-emu: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('sm2-emu')
     if bin_path.name == 'keisho':
         _move_sm2emu_dirs_to_keisho()
 
@@ -467,10 +431,7 @@ def launch_sm2emu(ctx: LaunchContext) -> int:
     ).returncode
 
 def launch_eka2l1(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('eka2l1')
-    if bin_path is None:
-        _log.error("eka2l1: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('eka2l1')
 
     cmd = [str(bin_path), '--fullscreen']
     if ctx.rom.suffix.lower() in ('.sis', '.sisx'):
@@ -490,10 +451,7 @@ def launch_applewin(ctx: LaunchContext) -> int:
     saves_dir.mkdir(parents=True, exist_ok=True)
     cfg_dir.mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin('applewin')
-    if bin_path is None:
-        _log.error("applewin: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('applewin')
 
     ext = ctx.rom.suffix.lower()
     cmd = [str(bin_path)]
@@ -513,10 +471,7 @@ def launch_sugarbox(ctx: LaunchContext) -> int:
     saves_dir.mkdir(parents=True, exist_ok=True)
     cfg_dir.mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin('SugarboxV2', 'sugarbox')
-    if bin_path is None:
-        _log.error("sugarbox: binary not found")
-        return 1
+    bin_path = _require_emulator_bin('SugarboxV2', 'sugarbox')
 
     if ctx.rom.suffix.lower() != '.cpr':
         _log.error("sugarbox: only .cpr cartridges can be started directly: %s", ctx.rom)

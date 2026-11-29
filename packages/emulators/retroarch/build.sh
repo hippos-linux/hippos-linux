@@ -39,8 +39,11 @@ FREEJ2ME_PLUS_DIR="${STAGING_DIR}/freej2me"
 OPENCDI_REPO='https://github.com/sigsantilio/opencdi'
 RETROARCH_REPO='https://github.com/libretro/RetroArch'
 RETROARCH_SRC="${WORK_ROOT:-/work/work/emulators}/retroarch/source"
+RETROARCH_CONFIGURE_FLAGS=(--prefix=/usr --disable-qt --disable-ffmpeg --disable-jack --disable-v4l2
+    --disable-update_cores --disable-update_assets --disable-update_core_info)
 CORE_INFO_URL='https://buildbot.libretro.com/assets/frontend/info.zip'
 OPENCDI_SRC="${WORK_ROOT:-/work/work/emulators}/opencdi/source"
+CORE_REFRESH_DAYS=30
 
 FORCE=0
 [[ "${1:-}" == "--force" ]] && FORCE=1
@@ -70,8 +73,7 @@ install_freej2me_plus() {
 }
 
 install_opencdi() {
-    local tag stamp="${ETAG_DIR}/opencdi.built"
-    tag="$(github_latest_tag "${OPENCDI_REPO}")"
+    local tag="${OPENCDI_TAG}" stamp="${ETAG_DIR}/opencdi.built"
     if [[ "${FORCE}" -eq 0 && -f "${CORES_DIR}/opencdi_libretro.so" && "$(cat "${stamp}" 2>/dev/null)" == "${tag}" ]]; then
         log "OpenCDi ${tag} already built"
         return
@@ -85,9 +87,9 @@ install_opencdi() {
 }
 
 install_retroarch() {
-    local tag stamp="${ETAG_DIR}/retroarch.built" filters
-    tag="$(github_latest_tag "${RETROARCH_REPO}")"
-    if [[ "${FORCE}" -eq 0 && -x "${STAGING_DIR}/bin/retroarch" && "$(cat "${stamp}" 2>/dev/null)" == "${tag}" ]]; then
+    local tag="${RETROARCH_TAG}" build_id stamp="${ETAG_DIR}/retroarch.built" filters
+    build_id="${tag} ${RETROARCH_CONFIGURE_FLAGS[*]}"
+    if [[ "${FORCE}" -eq 0 && -x "${STAGING_DIR}/bin/retroarch" && "$(cat "${stamp}" 2>/dev/null)" == "${build_id}" ]]; then
         log "RetroArch ${tag} already built"
         return
     fi
@@ -95,8 +97,7 @@ install_retroarch() {
     (
         cd "${RETROARCH_SRC}"
         make clean >/dev/null 2>&1 || true
-        ./configure --prefix=/usr --disable-qt --disable-jack --disable-v4l2 \
-            --disable-update_cores --disable-update_assets --disable-update_core_info
+        ./configure "${RETROARCH_CONFIGURE_FLAGS[@]}"
         make -j"$(nproc)"
         make -C libretro-common/audio/dsp_filters clean
         make -C libretro-common/audio/dsp_filters -j"$(nproc)" compiler="${CC:-gcc}"
@@ -113,7 +114,7 @@ install_retroarch() {
     install -m644 "${RETROARCH_SRC}"/gfx/video_filters/*.filt "${filters}/video/"
     install -m755 "${RETROARCH_SRC}"/gfx/video_filters/*.so "${filters}/video/"
     "${STRIP:-strip}" "${filters}"/audio/*.so "${filters}"/video/*.so
-    printf '%s\n' "${tag}" > "${stamp}"
+    printf '%s\n' "${build_id}" > "${stamp}"
     log "Installed RetroArch ${tag}"
 }
 
@@ -129,6 +130,25 @@ install_core_info() {
 }
 
 mkdir -p "${STAGING_DIR}" "${CORES_DIR}" "${ETAG_DIR}"
+
+RETROARCH_TAG="$(github_latest_tag "${RETROARCH_REPO}")"
+OPENCDI_TAG="$(github_latest_tag "${OPENCDI_REPO}")"
+PACKAGE_INPUTS="$(
+    printf '%s\n' "${RETROARCH_TAG}" "${OPENCDI_TAG}" "${ARCH}"
+    cat "/work/packages/emulators/${EMULATOR_NAME}/build.sh" \
+        "/work/packages/emulators/${EMULATOR_NAME}/${EMULATOR_NAME}.emulator.yml" \
+        "/work/packages/emulators/${EMULATOR_NAME}/core-build-identity.py" \
+        /work/overlays/rootfs/usr/lib/hippos/libretro_cores.py
+)"
+PACKAGE_ID="$(sha256sum <<< "${PACKAGE_INPUTS}" | cut -c1-16)"
+PACKAGE_STAMP="${ETAG_DIR}/package.built"
+if [[ "${FORCE}" -eq 0 && -f "${STAGING_DIR}/version" && -f "${ETAG_DIR}/retroarch.built" \
+      && "$(cat "${PACKAGE_STAMP}" 2>/dev/null)" == "${PACKAGE_ID}" \
+      && $(( ($(date +%s) - $(stat -c %Y "${PACKAGE_STAMP}")) / 86400 )) -lt "${CORE_REFRESH_DAYS}" ]]; then
+    log "Package unchanged; cores and core info refresh with the next RetroArch release, package change or every ${CORE_REFRESH_DAYS} days"
+    touch "${STAGING_DIR}/version"
+    exit 0
+fi
 
 install_retroarch
 install_core_info
@@ -260,4 +280,7 @@ done
 
 log "Done — ${total} available, ${downloaded} updated, ${rebuilt} rebuilt from the same source, ${skipped} unchanged, ${failed} failed"
 
-write_artifact_version "${STAGING_DIR}" "$(content_version "${STAGING_DIR}")"
+write_artifact_version "${STAGING_DIR}" "${RETROARCH_TAG}-$(content_version "${STAGING_DIR}")"
+if (( failed == 0 && opencdi_status == 0 )); then
+    printf '%s\n' "${PACKAGE_ID}" > "${PACKAGE_STAMP}"
+fi

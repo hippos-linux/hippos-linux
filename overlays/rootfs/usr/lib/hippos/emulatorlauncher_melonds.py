@@ -8,7 +8,7 @@ from emulatorlauncher_shared import (
     _build_game_env,
     _conf_bool,
     _conf_int,
-    _find_emulator_bin,
+    _require_emulator_bin,
     _load_hippos_conf,
     _log,
     _read_toml,
@@ -117,10 +117,7 @@ def _write_melonds_config(conf: dict[str, str]) -> None:
     _log.info("Wrote melonDS config: %s", MELONDS_TOML)
 
 def launch_melonds(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('melonds')
-    if bin_path is None:
-        _log.error("melonds not found")
-        return 1
+    bin_path = _require_emulator_bin('melonds')
     (SAVES / ctx.system).mkdir(parents=True, exist_ok=True)
     conf = _load_hippos_conf()
     _write_melonds_config(conf)

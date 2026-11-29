@@ -420,6 +420,7 @@ def main() -> int:
     try:
         code = _launch(_build_parser().parse_args())
     except EmulatorNotInstalled as exc:
+        _log.info("%s not found in %s/%s or PATH", exc.package, EMULATORS_ROOT, exc.package)
         _log.error("%s", exc)
         code = 1
     except Exception as exc:

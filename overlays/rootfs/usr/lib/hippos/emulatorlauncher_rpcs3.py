@@ -10,7 +10,7 @@ from emulatorlauncher_shared import (
     _conf_bool,
     _conf_int,
     _conf_value,
-    _find_emulator_bin,
+    _require_emulator_bin,
     _load_es_input_configs,
     _load_hippos_conf,
     _log,
@@ -271,10 +271,7 @@ def _disc_eboot(folder: Path) -> Path:
     return nested[0] if len(nested) == 1 else folder / eboot
 
 def launch_rpcs3(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('rpcs3')
-    if bin_path is None:
-        _log.error("rpcs3 not found")
-        return 1
+    bin_path = _require_emulator_bin('rpcs3')
     (SAVES / 'ps3').mkdir(parents=True, exist_ok=True)
     conf = _load_hippos_conf()
     _write_rpcs3_config(conf)

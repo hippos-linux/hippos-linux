@@ -11,7 +11,7 @@ from pathlib import Path
 from emulatorlauncher_shared import (
     LaunchContext,
     _build_game_env,
-    _find_emulator_bin,
+    _require_emulator_bin,
     _load_hippos_conf,
     _log,
     _run_game_command,
@@ -126,10 +126,7 @@ def launch_switch_family(ctx: LaunchContext, emu_name: str, data_dir_name: str) 
     cfg_dir.mkdir(parents=True, exist_ok=True)
     cache_dir.mkdir(parents=True, exist_ok=True)
 
-    bin_path = _find_emulator_bin(emu_name)
-    if bin_path is None:
-        _log.error("%s: binary not found", emu_name)
-        return 1
+    bin_path = _require_emulator_bin(emu_name)
 
     _write_switch_qt_config(cfg_dir, emu_name)
     data_dir = saves_dir / data_dir_name
@@ -182,10 +179,7 @@ def _ryujinx_ctrl_uuid(ctrl) -> str:
     return f'{ctrl.index}-00000003-0000-0000-0000-000000000000'
 
 def launch_ryujinx(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('Ryujinx.sh', 'Ryujinx', 'ryujinx')
-    if bin_path is None:
-        _log.error("ryujinx not installed")
-        return 1
+    bin_path = _require_emulator_bin('Ryujinx.sh', 'Ryujinx', 'ryujinx')
     cfg_path = USERDATA / 'system' / 'configs' / 'Ryujinx' / 'Config.json'
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
     cfg: dict = {}

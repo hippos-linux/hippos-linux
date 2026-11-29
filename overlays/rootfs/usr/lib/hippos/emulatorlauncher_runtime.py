@@ -16,7 +16,6 @@ from emulatorlauncher_shared import (
     _conf_value,
     _display_resolution_from_conf,
     _ensure_section,
-    _find_emulator_bin,
     _find_executable,
     _load_es_input_configs,
     _load_hippos_conf,
@@ -333,10 +332,7 @@ def launch_wine(ctx: LaunchContext) -> int:
     return result.returncode
 
 def launch_linuxloader(ctx: LaunchContext) -> int:
-    bin_path = _find_emulator_bin('linuxloader')
-    if bin_path is None:
-        __import__('logging').getLogger('hippos.emulatorlauncher').error("linuxloader not found")
-        return 1
+    bin_path = _require_emulator_bin('linuxloader')
 
     payload_root = bin_path.parent.parent if bin_path.parent.name == 'bin' else bin_path.parent
     LINDBERGH_RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
