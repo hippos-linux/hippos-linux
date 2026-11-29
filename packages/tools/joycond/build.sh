@@ -5,7 +5,7 @@ source "/work/build/common.sh"
 
 NAME='joycond'
 REPO='https://github.com/DanielOgorchock/joycond.git'
-TAG="${JOYCOND_TAG:-$(github_latest_tag "${REPO}")}"
+COMMIT="${JOYCOND_COMMIT:-4fe23eed61965e951402520d872ab497c8c93703}"
 
 REPO_ROOT="${REPO_ROOT:-/work}"
 ARTIFACT_ROOT="${ARTIFACT_ROOT:-/artifacts}"
@@ -16,9 +16,12 @@ STAGING="${ARTIFACT_ROOT}/${ARCH}/tools/${NAME}"
 
 log() { printf '[build:%s] %s\n' "${NAME}" "$*"; }
 
-if [[ ! -d "${SRC}/.git" ]]; then
-    log "Cloning ${REPO} at ${TAG}"
-    git clone --depth=1 --branch "${TAG}" "${REPO}" "${SRC}"
+if [[ "$(git -C "${SRC}" rev-parse HEAD 2>/dev/null)" != "${COMMIT}" ]]; then
+    log "Fetching ${REPO} at ${COMMIT}"
+    rm -rf "${SRC}" "${BUILD}"
+    git init -q "${SRC}"
+    git -C "${SRC}" fetch -q --depth=1 "${REPO}" "${COMMIT}"
+    git -C "${SRC}" checkout -q FETCH_HEAD
 fi
 
 mkdir -p "${BUILD}" "${STAGING}/bin" "${STAGING}/lib/systemd/system" "${STAGING}/lib/udev/rules.d"

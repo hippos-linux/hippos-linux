@@ -1,0 +1,10 @@
+ACTION!="add", GOTO="hippos_procon_end"
+
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="057e", ATTRS{idProduct}=="2009", GROUP="input", MODE="0660"
+SUBSYSTEM=="hidraw", KERNELS=="*057E:2009*", GROUP="input", MODE="0660"
+
+SUBSYSTEM!="input", GOTO="hippos_procon_end"
+KERNEL!="event*", GOTO="hippos_procon_end"
+ATTRS{id/vendor}=="057e", ATTRS{id/product}=="2009", TAG-="joycond", GROUP="input", MODE="0660"
+
+LABEL="hippos_procon_end"
