@@ -164,6 +164,16 @@ class ChatTests(unittest.TestCase):
             self._say('hi', ip='198.51.100.9')
         self._say('hi', ip='203.0.113.5')
 
+    def test_comments_and_typos_in_the_ban_list_do_not_stop_chat(self):
+        self.bans.write_text('  # spammers\n198.51.100.9 # flooded global\n203.0.113.x\n')
+        with self.assertRaises(LobbyError):
+            self._say('hi', ip='198.51.100.9')
+        self._say('hi', ip='203.0.113.5')
+
+    def test_word_filter_entries_may_contain_a_hash(self):
+        self.words.write_text('c#sharp\n')
+        self.assertEqual(self._say('c#sharp rules').text, '******* rules')
+
     def test_word_filter_masks_whole_words(self):
         self.words.write_text('darn\n')
         self.assertEqual(self._say('Darn it, darnation').text, '**** it, darnation')

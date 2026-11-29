@@ -342,12 +342,60 @@ class FirmwareBootTests(unittest.TestCase):
         self.assertEqual(self._read("current/kernel8.img"), "old-kernel")
         self.assertEqual(sorted(p.name for p in self.efi.iterdir() if p.is_dir() or p.suffix == ".txt"), ["config.txt", "current"])
 
+    def test_restart_of_es_before_the_reboot_keeps_the_staged_update(self):
+        self._stage_update()
+        pending = self.tmp / "update-pending"
+        pending.touch()
+        with self._patch(), mock.patch.multiple(
+            hu, UPDATE_PENDING=str(pending), EFI_GRUBENV=str(self.efi / "grubenv"),
+            current_subvol=lambda: "@rootfs",
+        ), mock.patch.object(hu.os, "uname", return_value=mock.Mock(release="6.18.40-hippos")):
+            hu.cmd_boot_success()
+        self.assertEqual(self._read("current/kernel8.img"), "old-kernel")
+        self.assertEqual(self._read("try/kernel8.img"), "new-kernel")
+        self.assertTrue((self.efi / "tryboot.txt").exists())
+
     def test_pi4_firmware_follows_the_default_boot_set(self):
         self._stage_update()
         self.assertEqual(self._read("start4.elf"), "@rootfs-0.6.10-start4")
         self.assertEqual(self._read("fixup4.dat"), "@rootfs-0.6.10-fixup4")
         self.assertFalse((self.efi / "start.elf").exists())
         self.assertFalse((self.efi / "try" / "start4.elf").exists())
+
+
+class GrubFallbackTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.cfg = self.tmp / "grub.cfg"
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp)
+
+    def _write(self, deployments):
+        for subvol, release in deployments.items():
+            boot = self.tmp / subvol / "boot"
+            boot.mkdir(parents=True)
+            (boot / f"vmlinuz-{release}").touch()
+            (boot / f"initrd.img-{release}").touch()
+        with mock.patch.multiple(
+            hu, BTRFS_MNT=str(self.tmp), EFI_GRUB_CFG=str(self.cfg), EFI_GRUB_THEME=str(self.tmp / "theme"),
+            require_efi_partition=lambda: None, default_kernel_variant=lambda: "standard",
+            os_prober_entries=lambda: [], read_grub_cmdline_args=lambda: [],
+        ):
+            hu.write_grub_cfg("@rootfs", list(deployments), "uuid", "abcd-01")
+        return self.cfg.read_text()
+
+    def test_failed_boots_fall_back_to_the_entry_inside_advanced_options(self):
+        cfg = self._write({"@rootfs-0.6.14": "6.18.30-hippos", "@rootfs": "6.18.40-hippos"})
+        self.assertIn('set default="hippos_advanced>hippos_fallback"', cfg)
+        submenu = cfg.index('submenu "Advanced options" --id=hippos_advanced {')
+        self.assertGreater(cfg.index("--id=hippos_fallback"), submenu)
+
+    def test_only_entry_is_its_own_fallback(self):
+        cfg = self._write({"@rootfs": "6.18.40-hippos"})
+        self.assertIn('set default="hippos_fallback"', cfg)
+        self.assertLess(cfg.index("--id=hippos_fallback"), cfg.index('submenu "Advanced options"'))
 
 
 class PruneOverlayBackupsTests(unittest.TestCase):
@@ -361,7 +409,7 @@ class PruneOverlayBackupsTests(unittest.TestCase):
 
 class UpdateAllEmulatorsTests(unittest.TestCase):
     def setUp(self):
-        manifest = {"payloads": {"emulators": {
+        self.manifest = manifest = {"payloads": {"emulators": {
             "alpha": {"version": "2"}, "beta": {"version": "2"}, "gamma": {"version": "2"},
         }}}
         for name, value in {
@@ -404,6 +452,14 @@ class UpdateAllEmulatorsTests(unittest.TestCase):
                 hu.cmd_update_all_emulators()
         hu.sync_emulator_integration.assert_called_once_with()
 
+    def test_os_update_installs_emulators_without_failing_on_one(self):
+        with mock.patch.object(hu, "install_emulator", side_effect=hu.DownloadError("SHA256 mismatch")), \
+                mock.patch.object(hu, "die") as die:
+            pending, failed = hu.update_emulators(self.manifest)
+        self.assertEqual(pending, ["alpha", "beta", "gamma"])
+        self.assertEqual(failed, ["alpha", "beta", "gamma"])
+        die.assert_not_called()
+
 class PruneRemovedEmulatorsTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -432,6 +488,21 @@ class PruneRemovedEmulatorsTests(unittest.TestCase):
     def test_manifest_without_emulators_removes_nothing(self):
         hu.prune_removed_emulators({"payloads": {}})
         self.assertEqual(self.remaining(), ["dropped", "held-back", "kept", "kept.new", "user-copied"])
+
+    def test_runtime_data_left_in_an_unfinished_swap_goes_back_to_the_emulator(self):
+        (self.root / "kept.new" / "current").mkdir()
+        (self.root / "kept.new" / "current" / "title-update.bin").write_text("user data")
+        hu.prune_removed_emulators({"payloads": {"emulators": {"kept": {}, "held-back": {}}}})
+        self.assertEqual((self.root / "kept" / "current" / "title-update.bin").read_text(), "user data")
+        self.assertNotIn("kept.new", self.remaining())
+
+    def test_runtime_data_is_kept_when_the_emulator_already_made_a_new_one(self):
+        (self.root / "kept.new" / "current").mkdir()
+        (self.root / "kept.new" / "current" / "title-update.bin").write_text("user data")
+        (self.root / "kept" / "current").mkdir()
+        hu.prune_removed_emulators({"payloads": {"emulators": {"kept": {}, "held-back": {}}}})
+        recovered = list((self.root / "kept" / "current").glob("recovered-*/title-update.bin"))
+        self.assertEqual([p.read_text() for p in recovered], ["user data"])
 
 
 class EmulatorBuildLabelTests(unittest.TestCase):

@@ -1,4 +1,5 @@
 import hashlib
+import http.client
 import importlib.machinery
 import importlib.util
 import subprocess
@@ -116,6 +117,12 @@ class LatestReleaseTests(unittest.TestCase):
         self.install(offline)
         self.assertEqual(self.urls, ['https://example.invalid/install.sh'])
         self.assertEqual(self.env['DEMO_TAG'], 'v1.0')
+
+    def test_catalog_version_is_installed_when_the_github_reply_is_cut_short(self):
+        def truncated(url):
+            raise http.client.IncompleteRead(b'{"tag_')
+        self.install(truncated)
+        self.assertEqual(self.urls, ['https://example.invalid/install.sh'])
 
     def test_odd_tag_name_falls_back_to_the_catalog_version(self):
         self.install(lambda url: {'tag_name': 'v2.0;rm -rf /'})

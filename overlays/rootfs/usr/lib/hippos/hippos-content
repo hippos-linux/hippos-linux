@@ -7,7 +7,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import urllib.request
 import urllib.error
@@ -18,13 +17,14 @@ import hippos_content_installers
 import hippos_flatpak_apps
 import hippos_webapps
 from hippos_linux_games import add_catalog_game, remove_catalog_game, set_claimed
+from hippos_tar import extract_tar
 
 USERDATA        = Path('/userdata')
 CONTENT_CACHE   = USERDATA / 'system' / 'content-cache'
 INSTALLED_FILE  = CONTENT_CACHE / 'installed.json'
 HIPPOS_SETTINGS = Path('/usr/lib/hippos/hippos-settings')
 
-DEFAULT_CATALOG_URL = 'http://hippos-linux.org/store/content-catalog.json'
+DEFAULT_CATALOG_URL = 'https://hippos-linux.org/store/content-catalog.json'
 
 INSTALL_ROOTS: dict[str, Path] = {
     'shaders':   USERDATA / 'shaders',
@@ -104,33 +104,6 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: fh.read(65536), b''):
             h.update(chunk)
     return h.hexdigest()
-
-def _extract(archive: Path, dest: Path, strip: int = 0, source_subdir: str = '') -> None:
-    dest.mkdir(parents=True, exist_ok=True)
-    subdir_prefix = (source_subdir.strip('/') + '/') if source_subdir else ''
-
-    with tarfile.open(archive) as tf:
-        for member in tf.getmembers():
-            parts = Path(member.name).parts
-            if strip:
-                if len(parts) <= strip:
-                    continue
-                parts = parts[strip:]
-
-            rel = '/'.join(parts)
-
-            if subdir_prefix:
-                if not rel.startswith(subdir_prefix):
-                    continue
-                rel = rel[len(subdir_prefix):]
-                if not rel:
-                    continue
-
-            member.name = rel
-            try:
-                tf.extract(member, dest, filter='data')
-            except Exception:
-                tf.extract(member, dest)
 
 def _apt(action: str, packages: list[str]) -> int:
     cmd = ['apt-get', action, '-y', '--no-install-recommends'] + packages
@@ -300,10 +273,11 @@ def cmd_install(args: list[str]) -> int:
         if dest_dir.exists():
             shutil.rmtree(dest_dir)
         try:
-            _extract(
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            extract_tar(
                 archive, dest_dir,
                 strip=pkg.get('strip_components', 0),
-                source_subdir=pkg.get('source_subdir', ''),
+                subdir=pkg.get('source_subdir', ''),
             )
         except Exception as exc:
             print(f'Extraction failed: {exc}', file=sys.stderr)

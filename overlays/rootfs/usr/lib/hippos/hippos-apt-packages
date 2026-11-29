@@ -26,13 +26,22 @@ from hippos_apt import (
 
 RETRY_SOON = 75
 
+def still_to_restore() -> list[str]:
+    try:
+        pending = RESTORE_PENDING.read_text(encoding='utf-8').split()
+    except FileNotFoundError:
+        return []
+    return pending or recorded_user_packages()
+
+def keep_pending(packages: list[str]) -> None:
+    RESTORE_PENDING.write_text(''.join(f'{p}\n' for p in packages), encoding='utf-8')
+
 def record() -> int:
     image = image_packages()
     if image is None or not USER_PACKAGES.parent.is_dir():
         return 0
     packages = set(installed_user_packages(image))
-    if RESTORE_PENDING.exists():
-        packages.update(recorded_user_packages())
+    packages.update(still_to_restore())
     tmp = USER_PACKAGES.with_suffix('.tmp')
     tmp.write_text(''.join(f'{p}\n' for p in sorted(packages)), encoding='utf-8')
     tmp.replace(USER_PACKAGES)
@@ -52,6 +61,7 @@ def restore() -> int:
         updated, failed = install_packages(packages)
         if failed and not updated:
             print(f'Package lists could not be downloaded; retrying soon: {" ".join(failed)}', file=sys.stderr)
+            keep_pending(failed)
             return RETRY_SOON
         dropped = [p for p in failed if not has_candidate(p)]
         retried = [p for p in failed if p not in dropped]
@@ -59,6 +69,7 @@ def restore() -> int:
             print(f'No longer available from apt, dropped: {" ".join(dropped)}', file=sys.stderr)
         if retried:
             print(f'Could not be installed, retrying on the next boot: {" ".join(retried)}', file=sys.stderr)
+            keep_pending(retried)
             return 1
     RESTORE_PENDING.unlink(missing_ok=True)
     PRE_UPDATE_STATUS.unlink(missing_ok=True)

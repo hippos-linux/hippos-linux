@@ -109,6 +109,31 @@ class RecompInstallTests(unittest.TestCase):
                 store._unpack_inner_archive(str(dest))
             self.assertEqual(os.listdir(dest), ['Zelda64Recompiled'])
 
+    def test_updating_a_flatpak_bundle_game_keeps_its_app_id(self):
+        import zipfile
+        installed = set()
+        entry = {'id': 'game', 'name': 'Game', 'repo': 'a/b', 'assets': {'linux': 'game-linux.zip'}}
+
+        def download(url, dest, label):
+            with zipfile.ZipFile(dest, 'w') as archive:
+                archive.writestr('game.flatpak', b'bundle')
+
+        flatpak = store.hippos_flatpak_apps
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(store, 'recomp_entry', return_value=entry), \
+                mock.patch.object(store, '_recomp_release_asset',
+                                  return_value=('v2', {'name': 'game-linux.zip', 'browser_download_url': 'u'})), \
+                mock.patch.object(store, '_download', download), \
+                mock.patch.object(store, 'CACHE_DIR', os.path.join(tmp, 'cache')), \
+                mock.patch.object(store, 'GAMES_DIR', os.path.join(tmp, 'games')), \
+                mock.patch.object(flatpak, 'install_bundle', lambda path: installed.add('io.github.Game') or 0), \
+                mock.patch.object(flatpak, 'installed_app_ids', lambda: set(installed)), \
+                mock.patch.object(flatpak, 'claim_game') as claim, mock.patch('builtins.print'):
+            first = store._install_recomp('recomp:game', {})
+            update = store._install_recomp('recomp:game', first)
+        self.assertEqual(update['flatpak_id'], 'io.github.Game')
+        claim.assert_called_with('io.github.Game')
+
 
 if __name__ == '__main__':
     unittest.main()

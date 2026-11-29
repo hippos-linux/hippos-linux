@@ -30,17 +30,18 @@ for system_mp in / /boot /boot/efi /userdata; do
     [[ "${src}" == "${DEVICE}" ]] && die "refusing to remount system device ${DEVICE} (${system_mp})"
 done
 
+exec 9>/run/lock/hippos-automount.lock
+flock 9
+
 existing="$(findmnt -S "${DEVICE}" -o TARGET -n 2>/dev/null || true)"
 if [[ -n "${existing}" ]]; then
     info "${DEVICE} already mounted at ${existing} — skipping"
     exit 0
 fi
 
+UUID="$(blkid -o value -s UUID "${DEVICE}" 2>/dev/null || true)"
 LABEL="$(blkid -o value -s LABEL "${DEVICE}" 2>/dev/null || true)"
-if [[ -z "${LABEL}" ]]; then
-    UUID="$(blkid -o value -s UUID "${DEVICE}" 2>/dev/null || true)"
-    LABEL="${UUID:-${DEVNAME}}"
-fi
+[[ -n "${LABEL}" ]] || LABEL="${UUID:-${DEVNAME}}"
 
 SAFE_LABEL="$(printf '%s' "${LABEL}" \
     | tr -cs '[:alnum:]._-' '_' \
@@ -51,8 +52,11 @@ SAFE_LABEL="$(printf '%s' "${LABEL}" \
 MOUNT_POINT="${MEDIA}/${SAFE_LABEL}"
 
 if mountpoint -q "${MOUNT_POINT}" 2>/dev/null; then
-    info "${MOUNT_POINT} already occupied — skipping"
-    exit 0
+    MOUNT_POINT="${MEDIA}/${SAFE_LABEL}_$(printf '%s' "${UUID:-${DEVNAME}}" | tr -cd '[:alnum:]' | cut -c1-8)"
+    if mountpoint -q "${MOUNT_POINT}" 2>/dev/null; then
+        info "${MOUNT_POINT} already occupied — skipping"
+        exit 0
+    fi
 fi
 
 mkdir -p "${MOUNT_POINT}"

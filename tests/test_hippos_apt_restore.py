@@ -49,7 +49,11 @@ class RestoreTests(unittest.TestCase):
 
     def test_no_package_lists_keeps_everything_and_retries_soon(self):
         self.assertEqual(self.restore(updated=False, failed=list(PACKAGES)), cli.RETRY_SOON)
-        self.assertTrue(self.pending.exists())
+        self.assertEqual(self.pending.read_text().split(), PACKAGES)
+
+    def test_only_packages_still_missing_stay_pending(self):
+        self.assertEqual(self.restore(updated=False, failed=['teams-for-linux']), cli.RETRY_SOON)
+        self.assertEqual(self.pending.read_text().split(), ['teams-for-linux'])
 
     def test_package_gone_from_apt_is_dropped(self):
         self.assertEqual(self.restore(updated=True, failed=['teams-for-linux']), 0)
@@ -58,11 +62,44 @@ class RestoreTests(unittest.TestCase):
     def test_install_failure_with_a_candidate_is_retried_next_boot(self):
         status = self.restore(updated=True, failed=['cinnamon', 'teams-for-linux'], candidates={'cinnamon'})
         self.assertEqual(status, 1)
-        self.assertTrue(self.pending.exists())
+        self.assertEqual(self.pending.read_text().split(), ['cinnamon'])
 
     def test_everything_installed_finishes_the_restore(self):
         self.assertEqual(self.restore(updated=True, failed=[]), 0)
         self.assertFalse(self.pending.exists())
+
+
+class RecordTests(unittest.TestCase):
+    def setUp(self):
+        folder = Path(tempfile.mkdtemp())
+        self.pending = folder / 'apt-restore-pending'
+        self.recorded = folder / 'apt-packages.list'
+        self.recorded.write_text(''.join(f'{p}\n' for p in PACKAGES))
+        self.installed = []
+        patches = {
+            'RESTORE_PENDING': self.pending,
+            'USER_PACKAGES': self.recorded,
+            'image_packages': lambda: frozenset(),
+            'installed_user_packages': lambda image: list(self.installed),
+        }
+        for name, value in patches.items():
+            patcher = mock.patch.object(cli, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        recorded = mock.patch.object(cli, 'recorded_user_packages', lambda: self.recorded.read_text().split())
+        recorded.start()
+        self.addCleanup(recorded.stop)
+
+    def test_update_marker_keeps_every_recorded_package_before_the_restore_ran(self):
+        self.pending.touch()
+        cli.record()
+        self.assertEqual(self.recorded.read_text().split(), sorted(PACKAGES))
+
+    def test_package_removed_while_another_still_waits_is_not_reinstalled(self):
+        self.pending.write_text('teams-for-linux\n')
+        self.installed = ['kde-plasma-desktop']
+        cli.record()
+        self.assertEqual(self.recorded.read_text().split(), ['kde-plasma-desktop', 'teams-for-linux'])
 
 
 if __name__ == '__main__':

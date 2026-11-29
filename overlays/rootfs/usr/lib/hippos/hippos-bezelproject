@@ -9,6 +9,8 @@ import tarfile
 import tempfile
 import urllib.request
 
+from hippos_tar import extract_tar
+
 DECORATIONS_DIR = "/userdata/decorations"
 STATE_FILE = "/userdata/system/hippos-store/bezels.json"
 
@@ -81,15 +83,7 @@ def cmd_install(system_id):
     print("Extracting...", flush=True)
     with tempfile.TemporaryDirectory() as tmpdir:
         try:
-            with tarfile.open(archive) as tf:
-                members = []
-                for m in tf.getmembers():
-                    parts = m.name.split("/", 1)
-                    if len(parts) < 2 or not parts[1]:
-                        continue
-                    m.name = parts[1]
-                    members.append(m)
-                tf.extractall(tmpdir, members=members)
+            extract_tar(archive, tmpdir, strip=1)
         except tarfile.CompressionError:
             subprocess.run(["tar", "-xf", archive, "--strip-components=1", "-C", tmpdir], check=True)
 
@@ -99,7 +93,7 @@ def cmd_install(system_id):
             if os.path.isdir(s):
                 if os.path.exists(d):
                     shutil.rmtree(d)
-                shutil.copytree(s, d)
+                shutil.copytree(s, d, symlinks=True)
             else:
                 shutil.copy2(s, d)
 

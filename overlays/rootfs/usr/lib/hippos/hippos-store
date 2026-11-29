@@ -2,6 +2,7 @@
 
 import fnmatch
 import hashlib
+import http.client
 import json
 import os
 import platform
@@ -25,6 +26,7 @@ from hippos_store_catalog import (CACHE_DIR, DEB_ARCH, RECOMP_PREFIX, STATE_DIR,
                                   is_installed, load_catalog, load_recomp_catalog, load_state, recomp_linux_pattern,
                                   save_state)
 from hippos_linux_games import add_catalog_game, remove_catalog_game, set_claimed
+from hippos_tar import extract_tar
 
 WINE_CACHE     = os.path.join(STATE_DIR, "wine-runners.json")
 WINE_CACHE_TTL = 3600
@@ -292,23 +294,14 @@ def _extract_tarball(archive, dest, strip_components, source_subdir):
     print("Extracting...", flush=True)
     os.makedirs(dest, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(dest)), prefix=".extract-") as tmpdir:
+        src = tmpdir
         try:
-            with tarfile.open(archive) as tf:
-                members = []
-                for m in tf.getmembers():
-                    parts = m.name.split("/")
-                    if len(parts) <= strip_components:
-                        continue
-                    m.name = "/".join(parts[strip_components:])
-                    if m.name:
-                        members.append(m)
-                tf.extractall(tmpdir, members=members)
+            if not extract_tar(archive, tmpdir, strip_components, source_subdir):
+                extract_tar(archive, tmpdir, strip_components)
         except tarfile.CompressionError:
-            subprocess.run(["tar", "-xf", archive, "-C", tmpdir], check=True)
-
-        src = os.path.join(tmpdir, source_subdir) if source_subdir else tmpdir
-        if not os.path.isdir(src):
-            src = tmpdir
+            subprocess.run(["tar", "-xf", archive, f"--strip-components={strip_components}", "-C", tmpdir], check=True)
+            if source_subdir and os.path.isdir(os.path.join(tmpdir, source_subdir)):
+                src = os.path.join(tmpdir, source_subdir)
 
         for item in os.listdir(src):
             s, d = os.path.join(src, item), os.path.join(dest, item)
@@ -448,11 +441,11 @@ def _recomp_executable(dest, entry):
     return path
 
 
-def _install_recomp(name):
+def _install_recomp(name, installed):
     entry = recomp_entry(name)
     try:
         tag, asset = _recomp_release_asset(entry)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         print(f"ERROR: could not read {entry['repo']}'s releases from GitHub ({exc}); try again later", flush=True)
         sys.exit(1)
     if asset is None:
@@ -483,7 +476,7 @@ def _install_recomp(name):
         if hippos_flatpak_apps.install_bundle(bundle) != 0:
             print("ERROR: the game's Flatpak bundle could not be installed", flush=True)
             sys.exit(1)
-        app_id = next(iter(hippos_flatpak_apps.installed_app_ids() - before), "")
+        app_id = next(iter(hippos_flatpak_apps.installed_app_ids() - before), installed.get("flatpak_id", ""))
         shutil.rmtree(dest)
         hippos_flatpak_apps.claim_game(app_id)
         return {"version": tag or entry.get("version", ""), "flatpak_id": app_id}
@@ -653,7 +646,7 @@ def _script_source(pkg):
     if latest:
         try:
             tag = _gh_get(f"https://api.github.com/repos/{latest['repo']}/releases/latest").get("tag_name", "")
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, http.client.HTTPException) as e:
             tag = ""
             print(f"Could not look up the newest {pkg['name']} release ({e}), installing the catalog's version", flush=True)
         if re.fullmatch(r"[A-Za-z0-9._-]+", tag):
@@ -702,7 +695,7 @@ def cmd_install(name):
         return
 
     if name.startswith(RECOMP_PREFIX):
-        state[name] = _install_recomp(name)
+        state[name] = _install_recomp(name, state.get(name, {}))
         save_state(state)
         print("Done.", flush=True)
         return

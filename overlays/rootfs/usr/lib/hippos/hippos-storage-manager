@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
@@ -1469,12 +1470,13 @@ def cmd_set_network_saves(source: str, writable: bool) -> int:
 
 def normalize_network_source(address: str) -> Optional[str]:
     address = address.strip()
-    if address.startswith(("nfs:", "cifs://")) and not address.startswith("nfs://"):
+    if address.startswith("nfs:") and not address.startswith("nfs://"):
         return address
     smb = re.match(r"^(?:smb://|cifs://|//|\\\\)([^/\\]+)[/\\](.+?)/?$", address)
     if smb:
         host, share = smb.groups()
-        return f"cifs://{host}/{share.replace(chr(92), '/')}"
+        share = urllib.parse.unquote(share.replace(chr(92), '/'))
+        return f"cifs://{host}/{urllib.parse.quote(share, safe='/')}"
     nfs = re.match(r"^(?:nfs://([^/]+)(/.*)|([^/:]+):(/(?!/).*))$", address)
     if nfs:
         host = nfs.group(1) or nfs.group(3)

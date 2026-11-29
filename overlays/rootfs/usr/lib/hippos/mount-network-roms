@@ -102,7 +102,7 @@ while IFS= read -r line; do
 
     if [[ "${source_name}" == nfs:* ]]; then
         share="${source_name#nfs:}"
-        label="$(printf '%s' "${share}" | sed 's|/|_|g;s|^_||;s|:||')"
+        label="$(printf '%s' "${share}" | sed 's|/|_|g;s|^_||;s|:||g')"
         mnt="${MEDIA}/${label}"
         mkdir -p "${mnt}"
         if mountpoint -q "${mnt}"; then
@@ -127,28 +127,29 @@ while IFS= read -r line; do
 
     elif [[ "${source_name}" == cifs:* ]]; then
         share_path="${source_name#cifs://}"
+        unc="//$(printf '%b' "$(printf '%s' "${share_path}" | sed -E 's/\\/\\\\/g; s/%([0-9A-Fa-f]{2})/\\x\1/g')")"
         label="$(printf '%s' "${share_path}" | tr '/' '_')"
         mnt="${MEDIA}/${label}"
         mkdir -p "${mnt}"
         if mountpoint -q "${mnt}"; then
-            log "already mounted: //${share_path}"
+            log "already mounted: ${unc}"
             continue
         fi
         if own_host "${share_path%%/*}"; then
-            log "//${share_path} is on this machine; not merging it"
+            log "${unc} is on this machine; not merging it"
             rmdir "${mnt}" 2>/dev/null || true
             continue
         fi
         cifs_options="noatime,soft,vers=3.0,uid=1000,gid=1000"
         [[ -n "${mount_options}" ]] && cifs_options="${cifs_options},${mount_options}"
         [[ "${cifs_options}" != *username=* && "${cifs_options}" != *credentials=* ]] && cifs_options="${cifs_options},guest"
-        if mount -t cifs "//${share_path}" "${mnt}" -o "ro,${cifs_options}"; then
-            own_userdata "${mnt}" && { skip_own_share "//${share_path}" "${mnt}"; continue; }
-            log "mounted CIFS //${share_path} at ${mnt}"
+        if mount -t cifs "${unc}" "${mnt}" -o "ro,${cifs_options}"; then
+            own_userdata "${mnt}" && { skip_own_share "${unc}" "${mnt}"; continue; }
+            log "mounted CIFS ${unc} at ${mnt}"
             changed=1
-            [[ "${saves_mode}" == rw ]] && mount_writable_saves cifs "//${share_path%/}" "${mnt}" "rw,${cifs_options}"
+            [[ "${saves_mode}" == rw ]] && mount_writable_saves cifs "${unc%/}" "${mnt}" "rw,${cifs_options}"
         else
-            log "failed to mount CIFS //${share_path}"
+            log "failed to mount CIFS ${unc}"
             rmdir "${mnt}" 2>/dev/null || true
         fi
     fi

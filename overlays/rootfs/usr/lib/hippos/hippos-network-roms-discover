@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -58,6 +59,10 @@ class Candidate:
         return self.uri.removeprefix("nfs:").split(":", 1)[0]
 
     @property
+    def smb_share(self) -> str:
+        return urllib.parse.unquote(self.uri.removeprefix("cifs://").partition("/")[2])
+
+    @property
     def ident(self) -> str:
         return hashlib.sha1(self.uri.encode("utf-8")).hexdigest()[:12]
 
@@ -103,7 +108,7 @@ def safe_name(value: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("_") or value
 
 def cifs_uri(host: str, share: str) -> str:
-    return f"cifs://{safe_name(host)}/{safe_name(share)}"
+    return f"cifs://{safe_name(host)}/{urllib.parse.quote(share, safe='')}"
 
 def nfs_uri(host: str, export: str) -> str:
     return f"nfs:{host}:{export}"
@@ -213,7 +218,7 @@ def smb_folders(host: str, share: str, path: str = "") -> set[str] | None:
     return folders | ({"gamelist.xml"} & files)
 
 def smb_userdata_root(candidate: Candidate) -> tuple[bool | None, str | None, str]:
-    host, _, share = candidate.uri.removeprefix("cifs://").partition("/")
+    host, share = candidate.host, candidate.smb_share
     top = smb_folders(host, share)
     if top is None:
         return None, None, "could not list the share"
@@ -251,7 +256,7 @@ def smb_count_files(host: str, share: str, path: str, games_only: bool) -> int |
     return count
 
 def smb_file_counts(candidate: Candidate, root: str | None) -> tuple[int, int, int] | None:
-    host, _, share = candidate.uri.removeprefix("cifs://").partition("/")
+    host, share = candidate.host, candidate.smb_share
     if root is None:
         counts = (smb_count_files(host, share, "", True), 0, 0)
     else:

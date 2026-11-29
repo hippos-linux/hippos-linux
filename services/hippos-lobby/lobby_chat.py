@@ -45,9 +45,17 @@ class WatchedFile:
             return self._lines
         if mtime != self._mtime:
             text = self.path.read_text(encoding='utf-8')
-            self._lines = [line.strip() for line in text.splitlines() if line.strip() and not line.startswith('#')]
+            entries = (line.strip() for line in text.splitlines())
+            self._lines = [entry for entry in entries if entry and not entry.startswith('#')]
             self._mtime = mtime
         return self._lines
+
+
+def _ban_network(entry: str) -> Optional[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    try:
+        return ipaddress.ip_network(entry.split('#', 1)[0].strip(), strict=False)
+    except ValueError:
+        return None
 
 
 class Moderation:
@@ -57,7 +65,7 @@ class Moderation:
 
     def is_banned(self, ip: str) -> bool:
         address = ipaddress.ip_address(ip)
-        return any(address in ipaddress.ip_network(entry, strict=False) for entry in self._bans.lines())
+        return any(address in network for network in map(_ban_network, self._bans.lines()) if network)
 
     def check(self, ip: str) -> None:
         if self.is_banned(ip):

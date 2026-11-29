@@ -733,6 +733,7 @@ def write_grub_cfg(default_subvol, all_subvols, uuid, partuuid):
     install_grub_theme(default_subvol_path)
 
     fallback_id = "hippos_fallback"
+    advanced_id = "hippos_advanced"
     fallback = next(
         (
             (default_subvol, v) for v in variant_order[1:]
@@ -748,6 +749,8 @@ def write_grub_cfg(default_subvol, all_subvols, uuid, partuuid):
         ),
         (default_subvol, default_variant),
     )
+    fallback_entry = (fallback_id if fallback == (default_subvol, default_variant)
+                      else f"{advanced_id}>{fallback_id}")
 
     lines = [
         "insmod all_video",
@@ -769,7 +772,7 @@ def write_grub_cfg(default_subvol, all_subvols, uuid, partuuid):
         "",
         "if [ \"${boot_counter}\" ] ; then",
         "    if [ \"${boot_counter}\" = \"0\" ] ; then",
-        f"        set default=\"{fallback_id}\"",
+        f"        set default=\"{fallback_entry}\"",
         "        set timeout=10",
         "        set timeout_style=menu",
         "        set boot_counter=",
@@ -845,7 +848,7 @@ def write_grub_cfg(default_subvol, all_subvols, uuid, partuuid):
             )
 
     lines += [
-        'submenu "Advanced options" {',
+        f'submenu "Advanced options" --id={advanced_id} {{',
         *(f"    {l}" if l else "" for l in advanced),
         '}',
         '',
@@ -1255,6 +1258,10 @@ def cmd_apply():
     except Exception:
         pass
 
+    _, failed = update_emulators(manifest)
+    if failed:
+        log(f"WARNING: could not update {', '.join(failed)} — update emulators again after restarting")
+
     log("Update complete. Reboot to apply the new version.")
     notifier.offer_restart(f"HippOS {remote} is ready", "Restart to start using it.")
 
@@ -1352,6 +1359,7 @@ def cmd_update_kernel():
                 )
 
         update_boot_menu(running, list_deployments(), uuid, partuuid)
+        open(UPDATE_PENDING, "w").close()
     finally:
         umount_toplevel()
 
@@ -1407,6 +1415,19 @@ def manifest_emulators(manifest):
             chosen[name] = max(runnable, key=lambda b: ver_tuple(b["min_os"]))
     return chosen
 
+def recover_emulator_runtime(dest):
+    stranded = os.path.join(dest + ".new", "current")
+    if not os.path.isdir(stranded):
+        return
+    runtime = os.path.join(dest, "current")
+    if os.path.isdir(runtime):
+        target = os.path.join(runtime, f"recovered-{datetime.now().strftime('%Y%m%d-%H%M%S')}")
+    else:
+        os.makedirs(dest, exist_ok=True)
+        target = runtime
+    os.rename(stranded, target)
+    log(f"Recovered {os.path.basename(dest)}/current from an unfinished update into {target}")
+
 def prune_removed_emulators(manifest):
     payloads = manifest.get("payloads", {})
     offered = set(payloads.get("emulators", {})) | set(payloads.get("emulator_builds", {}))
@@ -1416,6 +1437,7 @@ def prune_removed_emulators(manifest):
         path = os.path.join(EMULATORS_DIR, entry)
         if entry.endswith(".new"):
             log(f"Removing unfinished emulator install {entry}")
+            recover_emulator_runtime(path[:-len(".new")])
             shutil.rmtree(path, ignore_errors=True)
         elif entry not in offered and os.path.isfile(os.path.join(path, INSTALLED_SHA256_FILE)):
             log(f"Removing {entry}: no longer included in HippOS")
@@ -1462,6 +1484,7 @@ def install_emulator(name, info, force=False):
 
     dest = os.path.join(EMULATORS_DIR, name)
     staging = dest + ".new"
+    recover_emulator_runtime(dest)
     shutil.rmtree(staging, ignore_errors=True)
     os.makedirs(staging)
 
@@ -1486,20 +1509,17 @@ def install_emulator(name, info, force=False):
     except Exception:
         pass
 
-def cmd_update_all_emulators():
-    manifest = fetch_manifest(get_channel())
-    if not manifest:
-        die("Could not fetch manifest")
+def update_emulators(manifest):
     emulators = manifest_emulators(manifest)
     if not emulators:
         log("No emulator payloads in manifest")
-        return
+        return [], []
     prune_removed_emulators(manifest)
     pending = {name: info for name, info in sorted(emulators.items()) if not emulator_up_to_date(name, info)}
     if not pending:
         sync_emulator_integration()
         log("All emulators are up to date")
-        return
+        return [], []
     notifier.begin("Updating emulators", ", ".join(pending))
     failed = []
     for name, info in pending.items():
@@ -1512,10 +1532,18 @@ def cmd_update_all_emulators():
         else:
             log(f"{name} updated to {info.get('version', '')}")
     sync_emulator_integration()
+    return list(pending), failed
+
+def cmd_update_all_emulators():
+    manifest = fetch_manifest(get_channel())
+    if not manifest:
+        die("Could not fetch manifest")
+    pending, failed = update_emulators(manifest)
     if failed:
         die(f"Could not update {', '.join(failed)} ({len(pending) - len(failed)} of {len(pending)} updated)")
-    log(f"Updated {len(pending)} emulators")
-    notifier.show("Emulators updated", ", ".join(pending))
+    if pending:
+        log(f"Updated {len(pending)} emulators")
+        notifier.show("Emulators updated", ", ".join(pending))
 
 def cmd_update_frontend(name):
     manifest = fetch_manifest(get_channel())
@@ -1635,6 +1663,9 @@ def cmd_update_grub():
         umount_toplevel()
 
 def cmd_boot_success():
+    if os.path.exists(UPDATE_PENDING):
+        log("An update is waiting for a reboot — leaving the boot fallback armed")
+        return
     if not os.path.ismount(EFI_MOUNT):
         subprocess.run(["systemctl", "start", "boot-efi.mount"], check=False, capture_output=True)
     if os.path.exists(EFI_GRUBENV):

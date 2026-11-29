@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import platform
@@ -111,7 +112,7 @@ def load_recomp_catalog():
             with open(RECOMP_CACHE + ".tmp", "wb") as f:
                 f.write(data)
             os.replace(RECOMP_CACHE + ".tmp", RECOMP_CACHE)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, http.client.HTTPException) as exc:
             print(f"WARNING: could not fetch the recomp catalog: {exc}", file=sys.stderr)
     try:
         with open(RECOMP_CACHE, encoding="utf-8") as f:

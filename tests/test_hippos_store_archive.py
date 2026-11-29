@@ -1,8 +1,10 @@
 import hashlib
 import importlib.machinery
 import importlib.util
+import io
 import os
 import sys
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -54,6 +56,40 @@ class ExtractZipTests(unittest.TestCase):
         store._extract_zip(str(self.tmp / 'a.zip'), str(self.tmp / 'out'), 0)
         self.assertFalse((self.tmp / 'escape').exists())
         self.assertTrue((self.tmp / 'out' / 'Game').exists())
+
+
+class ExtractTarballTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.archive = self.tmp / 'a.tar.gz'
+
+    def _tar(self, entries):
+        with tarfile.open(self.archive, 'w:gz') as tf:
+            for name, linkname in entries:
+                info = tarfile.TarInfo(name)
+                if linkname:
+                    info.type = tarfile.LNKTYPE
+                    info.linkname = linkname
+                    tf.addfile(info)
+                else:
+                    info.size = 4
+                    tf.addfile(info, io.BytesIO(b'data'))
+
+    def test_hardlinked_files_install_with_leading_folder_stripped(self):
+        self._tar([('runner/bin/wine', None), ('runner/bin/wine64', 'runner/bin/wine')])
+        store._extract_tarball(str(self.archive), str(self.tmp / 'out'), 1, '')
+        self.assertEqual((self.tmp / 'out' / 'bin' / 'wine64').read_bytes(), b'data')
+
+    def test_subdir_missing_from_the_archive_installs_everything(self):
+        self._tar([('runner/bin/wine', None)])
+        store._extract_tarball(str(self.archive), str(self.tmp / 'out'), 1, 'cht')
+        self.assertTrue((self.tmp / 'out' / 'bin' / 'wine').exists())
+
+    def test_never_writes_outside_the_folder(self):
+        self._tar([('runner/../../escape', None), ('runner/Game', None)])
+        with self.assertRaises(tarfile.FilterError):
+            store._extract_tarball(str(self.archive), str(self.tmp / 'out'), 1, '')
+        self.assertFalse((self.tmp / 'escape').exists())
 
 
 class InstallArchiveTests(unittest.TestCase):

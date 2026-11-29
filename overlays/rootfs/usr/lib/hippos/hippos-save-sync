@@ -14,12 +14,12 @@ if [[ -z "${REMOTE}" ]]; then
     exit 0
 fi
 
+mkdir -p "$(dirname "${LOG_FILE}")"
+
 if [[ ! -f "${RCLONE_CONF}" ]]; then
     log "rclone.conf not found at ${RCLONE_CONF}; run: rclone --config ${RCLONE_CONF} config"
     exit 1
 fi
-
-mkdir -p "$(dirname "${LOG_FILE}")"
 
 DIRECTION="${1:-upload}"
 RCLONE_OPTS=(
