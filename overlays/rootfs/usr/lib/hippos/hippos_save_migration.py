@@ -128,6 +128,12 @@ def move_emulator_folders(userdata: Path = USERDATA) -> None:
     ):
         merge_tree(source, target, saves)
 
+def move_shadps4_home(userdata: Path = USERDATA) -> None:
+    saves = userdata / 'saves'
+    runtime = userdata / 'system' / 'configs' / 'shadps4-runtime'
+    for user_dir in ('shadPS4', 'user'):
+        merge_tree(runtime / user_dir / 'home', saves / 'shadps4', saves)
+
 def migrate() -> None:
     move_emulator_folders()
     move_retroarch_core_folders()

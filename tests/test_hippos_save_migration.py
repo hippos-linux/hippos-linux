@@ -131,6 +131,18 @@ class EmulatorFoldersTest(unittest.TestCase):
         self.assertTrue((saves / 'nvram/sf2/eeprom').exists())
         self.assertTrue((saves / 'fmtowns/disk.img').exists())
 
+    def test_shadps4_home_moves_to_saves_without_replacing_newer_saves(self):
+        self.write('system/configs/shadps4-runtime/shadPS4/home/1000/savedata/CUSA1/SAVE/sce_sys/param.sfo')
+        self.write('system/configs/shadps4-runtime/shadPS4/home/1000/trophy/CUSA1/trophy.xml')
+        kept = self.write('system/configs/shadps4-runtime/shadPS4/home/1000/savedata/CUSA2/data', b'old')
+        self.write('saves/shadps4/1000/savedata/CUSA2/data', b'new')
+        saves_migration.move_shadps4_home(self.userdata)
+        saves = self.userdata / 'saves' / 'shadps4' / '1000'
+        self.assertTrue((saves / 'savedata/CUSA1/SAVE/sce_sys/param.sfo').exists())
+        self.assertTrue((saves / 'trophy/CUSA1/trophy.xml').exists())
+        self.assertEqual((saves / 'savedata/CUSA2/data').read_bytes(), b'new')
+        self.assertTrue(kept.exists())
+
 
 if __name__ == '__main__':
     unittest.main()

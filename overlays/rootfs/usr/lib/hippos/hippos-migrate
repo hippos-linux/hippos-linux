@@ -248,6 +248,11 @@ if version_lt "$APPLIED" "0.7.5" && grep -qxF "Exec=sh -c 'cd \"\$(dirname \"%f\
         "${EXTRACT_ACTION}"
 fi
 
+if version_lt "$APPLIED" "0.7.6"; then
+    log "0.7.6: shadPS4 saves and trophies move to saves/shadps4"
+    python3 -c 'import logging, sys; sys.path.insert(0, "/usr/lib/hippos"); logging.basicConfig(level=logging.INFO, format="[hippos-migrate] %(message)s"); import hippos_save_migration; hippos_save_migration.move_shadps4_home()'
+fi
+
 HIPPOS_CONFIG=/userdata/system/configs/hippos
 mkdir -p "${HIPPOS_CONFIG}"
 for name in external-roms.conf roms-sources.conf ignored-storage-devices.txt current-storage.conf; do
