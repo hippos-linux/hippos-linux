@@ -53,3 +53,13 @@ polkit.addRule(function(action, subject) {
         return polkit.Result.YES;
     }
 });
+
+polkit.addRule(function(action, subject) {
+    var realtimeActions = [
+        "org.freedesktop.RealtimeKit1.acquire-real-time",
+        "org.freedesktop.RealtimeKit1.acquire-high-priority"
+    ];
+    if (realtimeActions.indexOf(action.id) >= 0 && subject.user == "hippos") {
+        return polkit.Result.YES;
+    }
+});
