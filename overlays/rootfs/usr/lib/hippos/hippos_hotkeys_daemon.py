@@ -4,7 +4,6 @@ import json
 import os
 import re
 import select
-import signal
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -21,7 +20,7 @@ from evdev import ecodes
 from hippos_es_buttons import FALLBACK_GAMEPAD_BUTTONS, button_names, es_input_root, joystick_button_maps
 from hippos_padtokey import MOUSE_INTERVAL, PadMapper, device_maps
 import hippos_hotkeys_control
-from hippos_hotkeys_control import CONTEXT_FILE, KEYBOARD_SHOWN_FILE, KEYS_SOCKET, PID_FILE
+from hippos_hotkeys_control import CONTEXT_FILE, CONTROL_SOCKET, KEYBOARD, KEYBOARD_SHOWN_FILE, PRESS, RELOAD
 
 DEVICE_NAME = "hippos hotkeys"
 
@@ -220,12 +219,12 @@ def send_key_combo(uinput: evdev.UInput, keys: int | list[int]) -> None:
         uinput.write(ecodes.EV_KEY, code, 0)
         uinput.syn()
 
-def open_keys_socket() -> socket.socket:
-    KEYS_SOCKET.unlink(missing_ok=True)
+def open_control_socket() -> socket.socket:
+    CONTROL_SOCKET.unlink(missing_ok=True)
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-    sock.bind(str(KEYS_SOCKET))
-    os.chown(KEYS_SOCKET, 0, grp.getgrnam('users').gr_gid)
-    os.chmod(KEYS_SOCKET, 0o660)
+    sock.bind(str(CONTROL_SOCKET))
+    os.chown(CONTROL_SOCKET, 0, grp.getgrnam('users').gr_gid)
+    os.chmod(CONTROL_SOCKET, 0o660)
     return sock
 
 def key_codes(names: list[str]) -> list[int] | None:
@@ -281,9 +280,7 @@ class HotkeyDaemon:
         self.es_keyboard_map: dict[int, str] = {}
         self.combo_actions: list[dict[str, Any]] = []
         self.pad_maps: dict[str, tuple[list[dict], float]] = {}
-        self.require_reconfig = False
-        self.require_keyboard_update = False
-        self.keys_socket: socket.socket | None = None
+        self.control_socket: socket.socket | None = None
         self._reload_all()
 
     def _reload_all(self) -> None:
@@ -296,15 +293,18 @@ class HotkeyDaemon:
         self.keyboard_shown = KEYBOARD_SHOWN_FILE.exists()
         log(f'context={self.context.get("name", "")}')
 
-    def _handle_sighup(self, signum: int, frame: Any) -> None:
-        log('SIGHUP received, reconfig queued')
-        self.require_reconfig = True
+    def _handle_control_message(self) -> None:
+        verb, *names = self.control_socket.recv(256).decode(errors='replace').split() or ['']
+        if verb == RELOAD:
+            self._do_reconfig()
+        elif verb == KEYBOARD:
+            self._update_keyboard_shown()
+        elif verb == PRESS:
+            self._press_keys(names)
+        else:
+            log(f'control: ignoring {verb!r}')
 
-    def _handle_sigusr1(self, signum: int, frame: Any) -> None:
-        self.require_keyboard_update = True
-
-    def _press_requested_keys(self) -> None:
-        names = self.keys_socket.recv(256).decode(errors='replace').split()
+    def _press_keys(self, names: list[str]) -> None:
         codes = key_codes(names)
         if codes is None:
             log(f'press: ignoring {names!r}')
@@ -527,11 +527,8 @@ class HotkeyDaemon:
     def run(self) -> None:
         Path('/run/hippos').mkdir(parents=True, exist_ok=True)
         if self.permanent:
-            PID_FILE.write_text(str(os.getpid()))
-            self.keys_socket = open_keys_socket()
-            self.poll.register(self.keys_socket, select.POLLIN)
-        signal.signal(signal.SIGHUP, self._handle_sighup)
-        signal.signal(signal.SIGUSR1, self._handle_sigusr1)
+            self.control_socket = open_control_socket()
+            self.poll.register(self.control_socket, select.POLLIN)
 
         self.monitor.start()
         self.poll.register(self.monitor, select.POLLIN)
@@ -540,13 +537,6 @@ class HotkeyDaemon:
 
         log('started')
         while True:
-            if self.require_reconfig:
-                self.require_reconfig = False
-                self._do_reconfig()
-            if self.require_keyboard_update:
-                self.require_keyboard_update = False
-                self._update_keyboard_shown()
-
             pads = [state.pad for state in self.devices.values() if state.pad is not None]
             timeout = int(MOUSE_INTERVAL * 1000) if any(pad.mouse_active() for pad in pads) else 1000
             try:
@@ -556,8 +546,8 @@ class HotkeyDaemon:
 
             for fd, _ in events:
                 try:
-                    if self.keys_socket is not None and fd == self.keys_socket.fileno():
-                        self._press_requested_keys()
+                    if self.control_socket is not None and fd == self.control_socket.fileno():
+                        self._handle_control_message()
                     elif fd == self.monitor.fileno():
                         action, udev_device = self.monitor.receive_device()
                         node = udev_device.device_node

@@ -10,7 +10,7 @@ import hippos_hotkeys_control
 def main() -> None:
     parser = argparse.ArgumentParser(prog='hippos-hotkeys')
     parser.add_argument('--permanent', action='store_true',
-                        help='Write PID file for context switching via SIGHUP')
+                        help='Run as the session daemon and listen on the control socket')
     parser.add_argument('--send', metavar='ACTION',
                         help='Send a named action and exit')
     parser.add_argument('--press', nargs='+', metavar='KEY',

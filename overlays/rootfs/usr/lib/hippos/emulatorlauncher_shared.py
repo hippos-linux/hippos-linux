@@ -737,23 +737,25 @@ def _reap_children() -> None:
         if pid == 0:
             return
 
-def _stop_leftover_game_processes() -> None:
-    leftovers = _child_pids()
-    if not leftovers:
+def _stop_leftover_game_processes(launcher_children: set[int]) -> None:
+    def leftovers() -> set[int]:
+        return _child_pids() - launcher_children
+
+    if not leftovers():
         return
-    _log.info("stopping %d process(es) the game left running", len(leftovers))
+    _log.info("stopping %d process(es) the game left running", len(leftovers()))
     for sig in (signal.SIGTERM, signal.SIGKILL):
-        for pid in _child_pids():
+        for pid in leftovers():
             try:
                 os.kill(pid, sig)
             except OSError:
                 pass
         deadline = time.monotonic() + LEFTOVER_GRACE_S
-        while _child_pids() and time.monotonic() < deadline:
+        while leftovers() and time.monotonic() < deadline:
             _reap_children()
             time.sleep(0.1)
         _reap_children()
-        if not _child_pids():
+        if not leftovers():
             return
 
 def _run_reading_output(cmd: list[str], env: dict[str, str], cwd: Optional[Path],
@@ -779,6 +781,7 @@ def _run_game_command(
     emulator = lookup(ctx.emulator)
     if _hud_config_path() is not None and emulator is not None and emulator.hud_wrapper and _hud_supported(ctx.system):
         cmd = ['mangohud'] + cmd
+    launcher_children: set[int] = set()
     try:
         with game_monitor_primary(ctx), game_handheld_controller(conf, ctx):
             with wheel_proxy_context(ctx, env):
@@ -788,6 +791,7 @@ def _run_game_command(
                     with padtokey_context(ctx.system, ctx.emulator, ctx.rom, ctx.controllers, profiles), \
                             onscreen_keyboard(env) if keyboard else nullcontext():
                         _adopt_orphaned_game_processes()
+                        launcher_children = _child_pids()
                         launch_clock.game_started = time.perf_counter()
                         _log.info("launch: game setup %.2fs, game starts %.2fs after launcher start",
                                   launch_clock.game_started - setup_started, launch_clock.game_started - LAUNCHER_STARTED)
@@ -801,7 +805,7 @@ def _run_game_command(
                             result.returncode = 0
                         return result
     finally:
-        _stop_leftover_game_processes()
+        _stop_leftover_game_processes(launcher_children)
         _restore_crt_resolution()
 
 WINE_NO_INSTALLER_PROMPTS = 'mscoree=d;mshtml=d'

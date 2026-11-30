@@ -51,7 +51,7 @@ from emulatorlauncher_shared import (
     launch_clock,
     launch_step,
 )
-from emulatorlauncher_power import game_power_settings
+from emulatorlauncher_power import _run_detached, game_power_settings
 from emulatorlauncher_parallel import Parallel, timed
 
 LINDBERGH_BUNDLE_DIR = Path('/opt/emulators/linuxloader')
@@ -559,10 +559,7 @@ def _prepared_rom(ctx: LaunchContext, emulator: Emulator) -> Iterator[Path]:
             yield squash_root
 
 def _start_save_sync() -> None:
-    subprocess.run(
-        ['systemctl', 'start', '--no-block', 'hippos-save-sync.service'],
-        check=False, capture_output=True,
-    )
+    _run_detached('systemctl', 'start', '--no-block', 'hippos-save-sync.service')
 
 if __name__ == '__main__':
     sys.exit(main())
