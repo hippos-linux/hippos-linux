@@ -768,6 +768,7 @@ DOLPHIN_STICK_OPPOSITES: dict[str, str] = {
 DOLPHIN_STICK_INPUTS = ('joystick1up', 'joystick1left', 'joystick2up', 'joystick2left')
 
 DOLPHIN_MOUSE_POINTER = 'XInput2/0/Virtual core pointer'
+DOLPHIN_WII_MOUSE_BUTTONS = {'Buttons/A': 'Click 1', 'Buttons/B': 'Click 3'}
 
 DOLPHIN_WHEEL_MAPPING: dict[str, str] = {
     'select': 'Buttons/Z',
@@ -880,7 +881,9 @@ def _write_dolphin_controller_configs(ctx: LaunchContext, profiles: ESProfiles) 
             _write_dolphin_bindings(fh, mapping, ctrl, profile)
             fh.write('\n')
 
-def _write_dolphin_bindings(fh, mapping: dict[str, str], ctrl: ControllerInfo, profile: ESControllerProfile) -> None:
+def _write_dolphin_bindings(fh, mapping: dict[str, str], ctrl: ControllerInfo, profile: ESControllerProfile,
+                            extra_inputs: dict[str, str] | None = None) -> None:
+    alternatives = dict(extra_inputs or {})
     for logical_name, target in mapping.items():
         if not target:
             continue
@@ -890,10 +893,14 @@ def _write_dolphin_bindings(fh, mapping: dict[str, str], ctrl: ControllerInfo, p
         value = _es_binding_to_dolphin(binding, target, ctrl, profile)
         if value is None:
             continue
+        if target in alternatives:
+            value = f'{value} | {alternatives.pop(target)}'
         fh.write(f'{target} = {value}\n')
         opposite = DOLPHIN_STICK_OPPOSITES.get(target)
         if opposite and logical_name in DOLPHIN_STICK_INPUTS and binding.type == 'axis':
             fh.write(f'{opposite} = {_dolphin_flip_axis(value)}\n')
+    for target, value in alternatives.items():
+        fh.write(f'{target} = {value}\n')
 
 def _dolphin_flip_axis(value: str) -> str:
     return value[:-2] + ('+' if value[-2] == '-' else '-') + value[-1]
@@ -962,7 +969,10 @@ def _write_dolphin_wii_controller_configs(ctx: LaunchContext, profiles: ESProfil
             fh.write('Source = 1\n')
             for key, value in options.items():
                 fh.write(f'{key} = {value}\n')
-            _write_dolphin_bindings(fh, mapping, ctrl, profile)
+            mouse_buttons = ({target: f'`{DOLPHIN_MOUSE_POINTER}:{button}`'
+                              for target, button in DOLPHIN_WII_MOUSE_BUTTONS.items()}
+                             if _game_bool(conf, ctx, 'mouseir', False) else None)
+            _write_dolphin_bindings(fh, mapping, ctrl, profile, extra_inputs=mouse_buttons)
             _write_dolphin_wii_pointer_and_motion(fh, conf, ctx, ctrl, nsamepad)
             fh.write('\n')
 

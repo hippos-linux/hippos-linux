@@ -106,6 +106,11 @@ class ControllerDeviceTests(unittest.TestCase):
         mouse = self.wii_config({'wii.mouseir': '1'})
         self.assertIn('IR/Up = `XInput2/0/Virtual core pointer:Cursor Y-`\n', mouse)
         self.assertEqual(mouse.count('IR/Up ='), 1)
+        self.assertIn('Buttons/A = `Button 0` | `XInput2/0/Virtual core pointer:Click 1`\n', mouse)
+        self.assertEqual(mouse.count('Buttons/A ='), 1)
+        self.assertIn('Buttons/B = ', mouse)
+        self.assertIn('`XInput2/0/Virtual core pointer:Click 3`\n', mouse)
+        self.assertNotIn('Click', self.wii_config({}))
         with mock.patch.object(core, 'DOLPHIN_CONFIG_DIR', self.root):
             core._write_dolphin_wii_controller_configs(self.ctx('wii'), ESProfiles(launch=(), installed_file=None),
                                                        {'wii.emulatedwiimotes': '0'})
