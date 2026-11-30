@@ -7,17 +7,17 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'overlays' / 'rootfs' / 'usr' / 'lib' / 'hippos'))
 
-import emulatorlauncher_generic as generic
+import emulatorlauncher_retroarch as retroarch
 from emulatorlauncher_shared import EmulatorNotInstalled
 
 
 class MissingRetroArchTests(unittest.TestCase):
     def test_missing_binary_is_reported_as_a_missing_emulator(self):
         with tempfile.TemporaryDirectory() as root, \
-                mock.patch.object(generic, 'RETROARCH_BIN', Path(root) / 'bin' / 'retroarch'), \
-                mock.patch.object(generic, 'find_core') as find_core, \
+                mock.patch.object(retroarch, 'RETROARCH_BIN', Path(root) / 'bin' / 'retroarch'), \
+                mock.patch.object(retroarch, 'find_core') as find_core, \
                 self.assertRaises(EmulatorNotInstalled) as raised:
-            generic.launch_libretro(mock.Mock(core='mgba'))
+            retroarch.launch_libretro(mock.Mock(core='mgba'))
         find_core.assert_not_called()
         self.assertEqual(raised.exception.package, 'retroarch')
 

@@ -19,7 +19,6 @@ from emulatorlauncher_shared import (
     _run_game_command,
     generate_sdl_game_controller_config,
 )
-from emulatorlauncher_core import _gun_type
 from HipposPaths import BIOS, CONFIGS, SAVES
 from emulatorlauncher_registry import Emulator, register
 
@@ -32,6 +31,12 @@ BIOS_NAMES = {
     'PathPAL':   ('scph5502.bin', 'scph5552.bin', 'scph7502.bin', 'scph1002.bin', 'psxonpsp660.bin'),
 }
 
+
+def _gun_type(ctx: LaunchContext) -> str:
+    gun_type = ctx.game_gun.get('type', '').strip().lower()
+    if gun_type in ('justifier', 'guncon'):
+        return gun_type
+    return 'guncon'
 
 @dataclass(frozen=True)
 class DuckStationFamily:

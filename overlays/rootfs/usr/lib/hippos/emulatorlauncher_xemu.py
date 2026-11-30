@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import subprocess
 from pathlib import Path
-from shutil import copyfile
+from shutil import copyfile, which
 from typing import Optional
 
 from emulatorlauncher_shared import (
@@ -28,7 +28,6 @@ def _xemu_find_data_dir() -> Optional[Path]:
     return None
 
 def _xemu_vulkan_device_name() -> Optional[str]:
-    from shutil import which
 
     vulkaninfo = which('vulkaninfo')
     if vulkaninfo is None:

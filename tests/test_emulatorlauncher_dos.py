@@ -7,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'overlays' / 'rootfs' / 'usr' / 'lib' / 'hippos'))
 
-import emulatorlauncher_computers as computers
+import emulatorlauncher_dosbox as dosbox
 import emulatorlauncher_shared as shared
 
 
@@ -43,12 +43,12 @@ class StagingFolderTests(unittest.TestCase):
         (game / 'dosbox.conf').write_text('')
         ctx = SimpleNamespace(rom=game, system='dos')
         run = mock.Mock(return_value=SimpleNamespace(returncode=0))
-        with mock.patch.object(computers, '_require_emulator_bin', return_value=Path('/bin/dosbox')), \
-                mock.patch.object(computers, '_load_hippos_conf', return_value={}), \
-                mock.patch.object(computers, '_build_game_env', return_value={}), \
-                mock.patch.object(computers, '_run_game_command', run), \
-                mock.patch.object(computers, 'SAVES', Path(tempfile.mkdtemp())):
-            computers.launch_dosbox_staging(ctx)
+        with mock.patch.object(dosbox, '_require_emulator_bin', return_value=Path('/bin/dosbox')), \
+                mock.patch.object(dosbox, '_load_hippos_conf', return_value={}), \
+                mock.patch.object(dosbox, '_build_game_env', return_value={}), \
+                mock.patch.object(dosbox, '_run_game_command', run), \
+                mock.patch.object(dosbox, 'SAVES', Path(tempfile.mkdtemp())):
+            dosbox.launch_dosbox_staging(ctx)
         cmd = run.call_args.args[1]
         self.assertIn(f'mount c "{game}"', cmd)
         self.assertEqual(cmd[cmd.index('--conf') + 1], str(game / 'dosbox.conf'))

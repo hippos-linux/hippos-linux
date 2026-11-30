@@ -7,31 +7,32 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'overlays' / 'rootfs' / 'usr' / 'lib' / 'hippos'))
 
-import emulatorlauncher_generic as generic
+import emulatorlauncher_retroarch as retroarch
 import emulatorlauncher_azahar as azahar
-import emulatorlauncher_core as core
+import emulatorlauncher_dolphin as dolphin
+import emulatorlauncher_flycast as flycast
 import emulatorlauncher_impl as impl
 import emulatorlauncher_ppsspp as ppsspp
 from emulatorlauncher_shared import LaunchContext, NetplaySession
 
 
 def _written(netplay: NetplaySession, conf: dict[str, str]) -> dict[str, str]:
-    cfg = generic._KVConfig(Path(tempfile.mkdtemp()) / 'retroarch.cfg')
-    generic._write_retroarch_netplay(cfg, netplay, conf)
+    cfg = retroarch._KVConfig(Path(tempfile.mkdtemp()) / 'retroarch.cfg')
+    retroarch._write_retroarch_netplay(cfg, netplay, conf)
     return cfg._data
 
 
 class RetroArchNetplayArgsTests(unittest.TestCase):
     def test_no_netplay_adds_nothing(self):
-        self.assertEqual(generic._retroarch_netplay_args(NetplaySession()), [])
+        self.assertEqual(retroarch._retroarch_netplay_args(NetplaySession()), [])
 
     def test_host(self):
-        self.assertEqual(generic._retroarch_netplay_args(NetplaySession(mode='host', port='55500', nickname='fox')),
+        self.assertEqual(retroarch._retroarch_netplay_args(NetplaySession(mode='host', port='55500', nickname='fox')),
                          ['--host', '--port', '55500', '--nick', 'fox'])
 
     def test_relay_client_joins_session(self):
         netplay = NetplaySession(mode='client', host='1.2.3.4', port='55436', session='abc123')
-        self.assertEqual(generic._retroarch_netplay_args(netplay),
+        self.assertEqual(retroarch._retroarch_netplay_args(netplay),
                          ['--connect', '1.2.3.4', '--port', '55436', '--mitm-session', 'abc123'])
 
 
@@ -72,20 +73,20 @@ def _session(argv: list[str], conf: dict[str, str]) -> NetplaySession:
 
 
 class RetroArchMenuDriverTests(unittest.TestCase):
-    def config(self, text: str = '') -> 'generic._KVConfig':
+    def config(self, text: str = '') -> 'retroarch._KVConfig':
         path = Path(tempfile.mkdtemp()) / 'retroarch.cfg'
         path.write_text(text)
-        return generic._KVConfig(path)
+        return retroarch._KVConfig(path)
 
     def test_the_chosen_menu_is_written(self):
         cfg = self.config()
-        generic._set_menu_driver(cfg, {'global.retroarch.menu_driver': 'rgui'})
+        retroarch._set_menu_driver(cfg, {'global.retroarch.menu_driver': 'rgui'})
         cfg.write()
         self.assertIn('menu_driver = "rgui"', cfg.path.read_text())
 
     def test_auto_leaves_the_menu_to_retroarch(self):
         cfg = self.config('menu_driver = "rgui"\nvideo_fullscreen = "true"\n')
-        generic._set_menu_driver(cfg, {'global.retroarch.menu_driver': ''})
+        retroarch._set_menu_driver(cfg, {'global.retroarch.menu_driver': ''})
         cfg.write()
         self.assertEqual(cfg.path.read_text(), 'video_fullscreen = "true"\n')
 
@@ -147,14 +148,14 @@ class PpssppNetplayTests(unittest.TestCase):
 
 class FlycastNetplayTests(unittest.TestCase):
     def test_host_and_client_point_at_each_other(self):
-        host = core.flycast_netplay_args(NetplaySession(mode='host', host='198.51.100.7', port='19713'))
-        client = core.flycast_netplay_args(NetplaySession(mode='client', host='203.0.113.5', port='19713'))
+        host = flycast.flycast_netplay_args(NetplaySession(mode='host', host='198.51.100.7', port='19713'))
+        client = flycast.flycast_netplay_args(NetplaySession(mode='client', host='203.0.113.5', port='19713'))
         self.assertEqual(host, ['-config', 'network:GGPO=yes,network:ActAsServer=yes,network:server=198.51.100.7,network:EnableUPnP=yes'])
         self.assertIn('network:ActAsServer=no', client[1])
         self.assertIn('network:server=203.0.113.5', client[1])
 
     def test_no_netplay_adds_nothing(self):
-        self.assertEqual(core.flycast_netplay_args(NetplaySession()), [])
+        self.assertEqual(flycast.flycast_netplay_args(NetplaySession()), [])
 
     def test_flycast_is_listed_by_es_on_its_fixed_port(self):
         emulator = impl.lookup('flycast')
@@ -209,20 +210,20 @@ class RiverhorseNetplayTests(unittest.TestCase):
 
 class DolphinNetplayTests(unittest.TestCase):
     def test_traversal_join_uses_the_host_code(self):
-        args = core.dolphin_netplay_join_args(NetplaySession(mode='client', host='abcd1234', port='2626',
+        args = dolphin.dolphin_netplay_join_args(NetplaySession(mode='client', host='abcd1234', port='2626',
                                                              session='abcd1234', nickname='fox'))
         self.assertIn('Dolphin.NetPlay.TraversalChoice=traversal', args)
         self.assertIn('Dolphin.NetPlay.HostCode=abcd1234', args)
         self.assertEqual(args[-1], '--netplay_join')
 
     def test_direct_join_uses_the_address(self):
-        args = core.dolphin_netplay_join_args(NetplaySession(mode='client', host='1.2.3.4', port='2626', nickname='fox'))
+        args = dolphin.dolphin_netplay_join_args(NetplaySession(mode='client', host='1.2.3.4', port='2626', nickname='fox'))
         self.assertIn('Dolphin.NetPlay.TraversalChoice=direct', args)
         self.assertIn('Dolphin.NetPlay.Address=1.2.3.4', args)
         self.assertIn('Dolphin.NetPlay.ConnectPort=2626', args)
 
     def test_host_opens_a_direct_session_for_the_game(self):
-        args = core.dolphin_netplay_host_args(NetplaySession(mode='host', port='55435', nickname='fox'),
+        args = dolphin.dolphin_netplay_host_args(NetplaySession(mode='host', port='55435', nickname='fox'),
                                               Path('/userdata/roms/gamecube/game.iso'))
         self.assertIn('Dolphin.NetPlay.TraversalChoice=direct', args)
         self.assertIn('Dolphin.NetPlay.HostPort=55435', args)

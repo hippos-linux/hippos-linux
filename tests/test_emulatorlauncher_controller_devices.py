@@ -8,7 +8,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'overlays' / 'rootfs' / 'usr' / 'lib' / 'hippos'))
 
 import emulatorlauncher_cemu as cemu  # noqa: E402
-import emulatorlauncher_core as core  # noqa: E402
+import emulatorlauncher_dolphin as dolphin  # noqa: E402
 import emulatorlauncher_rpcs3 as rpcs3  # noqa: E402
 import hippos_es_input  # noqa: E402
 from emulatorlauncher_shared import ControllerInfo, ESBinding, ESControllerProfile, ESProfiles, LaunchContext  # noqa: E402
@@ -54,9 +54,9 @@ class ControllerDeviceTests(unittest.TestCase):
         self.assertEqual(ControllerInfo(player=1, name=SDL_NAME).evdev_name, SDL_NAME)
 
     def test_dolphin_devices_use_kernel_name(self):
-        with mock.patch.object(core, 'DOLPHIN_CONFIG_DIR', self.root):
-            core._write_dolphin_controller_configs(self.ctx('gamecube'), self.profiles)
-            core._write_dolphin_wii_controller_configs(self.ctx('wii'), self.profiles, {})
+        with mock.patch.object(dolphin, 'DOLPHIN_CONFIG_DIR', self.root):
+            dolphin._write_dolphin_controller_configs(self.ctx('gamecube'), self.profiles)
+            dolphin._write_dolphin_wii_controller_configs(self.ctx('wii'), self.profiles, {})
         for ini in ('GCPadNew.ini', 'WiimoteNew.ini'):
             text = (self.root / ini).read_text()
             self.assertIn(f'Device = evdev/0/{EVDEV_NAME}\n', text)
@@ -65,8 +65,8 @@ class ControllerDeviceTests(unittest.TestCase):
     def test_dolphin_axes_follow_evdev_codes_not_sdl_axis_count(self):
         pad = self.pads[0]
         self.assertEqual(pad.evdev_abs_codes, (0, 1, 2, 3, 4, 5, 0x10, 0x11, 0x21))
-        with mock.patch.object(core, 'DOLPHIN_CONFIG_DIR', self.root):
-            core._write_dolphin_controller_configs(self.ctx('gamecube'), self.profiles)
+        with mock.patch.object(dolphin, 'DOLPHIN_CONFIG_DIR', self.root):
+            dolphin._write_dolphin_controller_configs(self.ctx('gamecube'), self.profiles)
         text = (self.root / 'GCPadNew.ini').read_text()
         self.assertIn('D-Pad/Up = `Axis 7-`\n', text)
         self.assertIn('D-Pad/Left = `Axis 6-`\n', text)
@@ -74,13 +74,13 @@ class ControllerDeviceTests(unittest.TestCase):
         self.assertIn('C-Stick/Up = `Axis 4-`\n', text)
 
     def wii_config(self, conf):
-        with mock.patch.object(core, 'DOLPHIN_CONFIG_DIR', self.root):
-            core._write_dolphin_wii_controller_configs(self.ctx('wii'), self.profiles, conf)
+        with mock.patch.object(dolphin, 'DOLPHIN_CONFIG_DIR', self.root):
+            dolphin._write_dolphin_wii_controller_configs(self.ctx('wii'), self.profiles, conf)
         return (self.root / 'WiimoteNew.ini').read_text().split('[Wiimote2]')[0]
 
     def test_dolphin_sticks_get_both_directions(self):
-        with mock.patch.object(core, 'DOLPHIN_CONFIG_DIR', self.root):
-            core._write_dolphin_controller_configs(self.ctx('gamecube'), self.profiles)
+        with mock.patch.object(dolphin, 'DOLPHIN_CONFIG_DIR', self.root):
+            dolphin._write_dolphin_controller_configs(self.ctx('gamecube'), self.profiles)
         text = (self.root / 'GCPadNew.ini').read_text()
         self.assertIn('Main Stick/Right = `Axis 0+`\n', text)
         self.assertIn('C-Stick/Down = `Axis 4+`\n', text)
@@ -111,8 +111,8 @@ class ControllerDeviceTests(unittest.TestCase):
         self.assertIn('Buttons/B = ', mouse)
         self.assertIn('`XInput2/0/Virtual core pointer:Click 3`\n', mouse)
         self.assertNotIn('Click', self.wii_config({}))
-        with mock.patch.object(core, 'DOLPHIN_CONFIG_DIR', self.root):
-            core._write_dolphin_wii_controller_configs(self.ctx('wii'), ESProfiles(launch=(), installed_file=None),
+        with mock.patch.object(dolphin, 'DOLPHIN_CONFIG_DIR', self.root):
+            dolphin._write_dolphin_wii_controller_configs(self.ctx('wii'), ESProfiles(launch=(), installed_file=None),
                                                        {'wii.emulatedwiimotes': '0'})
         real = (self.root / 'WiimoteNew.ini').read_text()
         self.assertEqual(real.count('Source = 2\n'), 4)
@@ -121,7 +121,7 @@ class ControllerDeviceTests(unittest.TestCase):
     def test_dolphin_axes_fall_back_without_sysfs(self):
         pad = ControllerInfo(player=1, name=SDL_NAME, nb_axes=6)
         hat = ESBinding(name='up', type='hat', code=0, value=1)
-        self.assertEqual(core._es_binding_to_dolphin(hat, 'D-Pad/Up', pad, None), '`Axis 7-`')
+        self.assertEqual(dolphin._es_binding_to_dolphin(hat, 'D-Pad/Up', pad, None), '`Axis 7-`')
 
     def test_cemu_profiles_use_sdl_uuid_schema(self):
         with mock.patch.object(cemu, 'CEMU_CONTROLLER_PROFILES', self.root):

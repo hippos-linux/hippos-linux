@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+
+import yaml
+
 from emulatorlauncher_registry import Emulator, register
 
 from emulatorlauncher_shared import (
@@ -68,7 +71,6 @@ _RPCS3_SDL_MAP = (
 )
 
 def _write_rpcs3_config(conf: dict[str, str]) -> None:
-    import yaml
     RPCS3_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 
     existing: dict = {}
@@ -245,7 +247,6 @@ def _write_rpcs3_controller_config(ctx: LaunchContext) -> None:
     _log.info("Wrote RPCS3 controller config: %s", config_path)
 
 def _write_rpcs3_vfs() -> None:
-    import yaml
     RPCS3_HDD0.mkdir(parents=True, exist_ok=True)
     try:
         vfs = yaml.load(RPCS3_VFS_YML.read_text(), Loader=yaml.CSafeLoader) or {}

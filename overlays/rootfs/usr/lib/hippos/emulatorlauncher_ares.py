@@ -10,6 +10,7 @@ from emulatorlauncher_shared import (
     _build_game_env,
     _load_effective_hippos_conf,
     _load_es_input_configs,
+    _log,
     _pick_es_profile,
     _run_game_command,
     _require_emulator_bin,
@@ -266,8 +267,7 @@ def launch_ares(ctx: LaunchContext) -> int:
     try:
         _write_ares_settings(settings_file, ctx)
     except Exception as exc:
-        import logging
-        logging.getLogger(__name__).warning("ares: could not write settings.bml: %s", exc)
+        _log.warning("ares: could not write settings.bml: %s", exc)
 
     conf = _load_effective_hippos_conf()
     ares_system = _SYSTEM_MAP.get(ctx.system)

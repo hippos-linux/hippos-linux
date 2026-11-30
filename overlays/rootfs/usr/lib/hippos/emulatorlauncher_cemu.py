@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import xml.etree.ElementTree as ET
 
 from emulatorlauncher_shared import (
@@ -73,8 +74,7 @@ def _write_cemu_config(conf: dict[str, str]) -> None:
 
     lang_val = _conf_value(conf, 'global.cemu_console_language', 'ui')
     if lang_val == 'ui':
-        import os as _os
-        lang = _os.environ.get('LANG', 'en_US')[:5]
+        lang = os.environ.get('LANG', 'en_US')[:5]
     else:
         lang = lang_val
     lang_map = {'ja_JP': 0, 'en_US': 1, 'fr_FR': 2, 'de_DE': 3, 'it_IT': 4,
