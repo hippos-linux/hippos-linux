@@ -13,12 +13,15 @@ WORK_ROOT="${WORK_ROOT:-/work/work/emulators}"
 SRC="${WORK_ROOT}/${NAME}/source"
 BUILD="${WORK_ROOT}/${NAME}/build"
 STAGING="${ARTIFACT_ROOT}/emulators/${NAME}"
+VULKAN_HEADERS_TAG='vulkan-sdk-1.4.341.0'
+VULKAN_HEADERS="${WORK_ROOT}/${NAME}/deps/Vulkan-Headers"
 
 log() { printf '[build:%s] %s\n' "${NAME}" "$*"; }
 
 source "/work/build/sdl3-stack-env.sh"
 
 clone_source "${REPO}" "${TAG}" "${SRC}" --submodules
+clone_source 'https://github.com/KhronosGroup/Vulkan-Headers.git' "${VULKAN_HEADERS_TAG}" "${VULKAN_HEADERS}"
 
 PATCH_DIR="${REPO_ROOT}/packages/emulators/${NAME}"
 for patch in 001-sdl3-haptic-effect-id.patch 002-game-list-base-include-set.patch; do
@@ -79,6 +82,7 @@ cmake -S "${SRC}" -B "${BUILD}" \
     -DUSE_SYSTEM_OPENCV=OFF \
     -DUSE_SYSTEM_SDL=ON \
     -DUSE_VULKAN=ON \
+    -DVulkan_INCLUDE_DIR="${VULKAN_HEADERS}/include" \
     -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
     -DCMAKE_INSTALL_RPATH="\$ORIGIN/../lib"
 cmake --build "${BUILD}" -j"$(nproc)"
