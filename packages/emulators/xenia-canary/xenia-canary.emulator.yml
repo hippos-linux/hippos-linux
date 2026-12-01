@@ -36,13 +36,6 @@ custom_features:
       1680x1050: 14
       1920x540: 15
       1920x1080: 16
-  xenia_api:
-    group: DISPLAY OPTIONS
-    prompt: GRAPHICS API
-    description: Choose which graphics API library to use. D3D12 may yield better results with faster GPUs.
-    choices:
-      D3D12 (Default): D3D12
-      Native Vulkan: Vulkan
   xenia_vsync:
     group: DISPLAY OPTIONS
     prompt: VSYNC
@@ -216,14 +209,6 @@ custom_features:
     choices:
       Disabled: false
       Enabled: true
-  xenia_target_path:
-    group: ADVANCED OPTIONS
-    prompt: RENDER TARGET PATH
-    description: Render target emulation path to use on Direct3D 12. Try changing if you have render issues.
-    choices:
-      Any: any
-      RTV (Default): rtv
-      ROV: rov
   xenia_query_occlusion:
     group: ADVANCED OPTIONS
     prompt: QUERY OCCLUSION
@@ -238,14 +223,6 @@ custom_features:
       '500': 500
       '750': 750
       1000 (Default): 1000
-  xenia_readback_resolve:
-    group: ADVANCED OPTIONS
-    prompt: READBACK RESOLVE
-    description: D3D12, read render-to-texture results on the CPU. Needed in some games, but causes mid-frame 
-      synchronization, so it has a huge performance impact.
-    choices:
-      Disabled: false
-      Enabled: true
   xenia_limit_hard:
     group: ADVANCED OPTIONS
     prompt: HARD TEXTURE CACHE MEMORY LIMIT
