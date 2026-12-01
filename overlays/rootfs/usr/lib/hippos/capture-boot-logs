@@ -595,6 +595,18 @@ capture_shell "hippos-modprobe-conf.txt" \
 capture "nvidia-smi.txt" \
     nvidia-smi
 
+capture_shell "sleep-state.txt" \
+    'echo "mem_sleep: $(cat /sys/power/mem_sleep 2>/dev/null)";
+     echo;
+     grep -E "Suspend|Video ?Memory|S0ix|TemporaryFilePath" /proc/driver/nvidia/params 2>/dev/null || true;
+     for f in /proc/driver/nvidia/gpus/*/power; do
+        [[ -f "$f" ]] || continue;
+        echo "===== $f =====";
+        cat "$f" 2>/dev/null || true;
+     done;
+     echo;
+     journalctl -b -1 --no-pager -o short-precise -k -g "PM: |suspend|resume|NVRM" 2>/dev/null | tail -60 || true'
+
 capture_shell "graphics-pci.txt" \
     'lspci -nnk | grep -A5 -Ei "VGA|3D|Display" || true'
 
