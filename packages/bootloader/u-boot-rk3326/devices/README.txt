@@ -7,6 +7,7 @@ R36S and similar clones: before the first boot, copy the .dtb from the original 
 If yours is listed below, copy its file to the top of this partition and rename the copy to fdtfile.txt:
   r33s.txt           R33S
   eeclone.txt        EE clone
+  eeclone-type2.txt  EE clone, type 2 (if the sticks do nothing with eeclone.txt)
   xu-mini-m.txt      MagicX XU-Mini M
   g350.txt           BatleXP G350
   xifan-dc35v.txt    XiFan DC35V
@@ -15,6 +16,7 @@ If yours is listed below, copy its file to the top of this partition and rename 
   xifan-mini40.txt   XiFan Mini40
   xifan-mymini.txt   XiFan MyMini
   xifan-r36max.txt   XiFan R36 Max
+  xifan-r36max-type2.txt  XiFan R36 Max, type 2 (if the screen stays dark with xifan-r36max.txt)
   xifan-r36max2.txt  XiFan R36 Max2
   xifan-r36pro.txt   XiFan R36 Pro
   xifan-rf35h.txt    XiFan RF35H
