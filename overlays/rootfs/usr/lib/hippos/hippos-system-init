@@ -4,6 +4,10 @@ set -euo pipefail
 log() { printf '[hippos-system-init] %s\n' "$*"; }
 get() { hippos-settings get "$1" 2>/dev/null || true; }
 
+if [[ -d /usr/share/hippos/update-keys ]]; then
+    chmod 755 /usr/share/hippos/update-keys
+fi
+
 hippos-settings sync
 
 TIMEZONE="$(get system.timezone)"
