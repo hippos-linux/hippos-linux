@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Action
+Name=Choose the program that starts the game
+Icon=system-run
+Profiles=game;
+
+[X-Action-Profile game]
+Folders=/userdata/roms/windows;
+Basenames=*.pc;*.wine;
+MimeTypes=inode/directory;
+SelectionCount==1
+ShowIfTrue=test %d = /userdata/roms/windows
+Exec=/usr/lib/hippos/hippos-wine-toolbox set-program %f

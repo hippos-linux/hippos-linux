@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Action
+Name=Install Winetricks components
+Icon=applications-utilities
+Profiles=game;
+
+[X-Action-Profile game]
+Folders=/userdata/roms/windows;
+Basenames=*.pc;*.wine;*.exe;
+MimeTypes=all/all;
+SelectionCount==1
+ShowIfTrue=test %d = /userdata/roms/windows
+Exec=/usr/lib/hippos/hippos-wine-toolbox tricks %f

@@ -80,6 +80,20 @@ custom_features:
     choices:
       "Off": 0
       "On": 1
+  mf:
+    group: ADVANCED OPTIONS
+    prompt: MEDIA FOUNDATION
+    description: Installs Microsoft Media Foundation into the game's prefix on the next launch. Try it if videos or cutscenes stay black or crash the game. Needs the internet once.
+    choices:
+      Off (Default): 0
+      "On": 1
+  force_mouse:
+    group: ADVANCED OPTIONS
+    prompt: ENABLE MOUSE
+    description: Keeps the mouse cursor visible during the game instead of hiding it when the mouse is still.
+    choices:
+      Off (Default): 0
+      "On": 1
   enable_win32:
     group: ADVANCED OPTIONS
     prompt: ENABLE WIN32

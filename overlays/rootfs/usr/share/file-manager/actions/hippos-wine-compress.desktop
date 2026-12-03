@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Action
+Name=Compress the game
+Icon=package-x-generic
+Profiles=game;
+
+[X-Action-Profile game]
+Folders=/userdata/roms/windows;
+Basenames=*.wine;
+MimeTypes=inode/directory;
+SelectionCount==1
+ShowIfTrue=test %d = /userdata/roms/windows
+Exec=/usr/lib/hippos/hippos-wine-toolbox compress %f

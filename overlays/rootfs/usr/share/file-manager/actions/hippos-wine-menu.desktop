@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Menu
+Name=Windows game
+Icon=wine
+ItemsList=hippos-wine-set-program;hippos-wine-compress;hippos-wine-tricks;hippos-wine-share-prefix;

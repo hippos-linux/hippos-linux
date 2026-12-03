@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Action
+Name=Clean up unused Windows prefixes
+Icon=edit-clear
+TargetContext=false
+TargetLocation=true
+Profiles=folder;
+
+[X-Action-Profile folder]
+MimeTypes=inode/directory;
+ShowIfTrue=test %f = /userdata/roms/windows
+Exec=/usr/lib/hippos/hippos-wine-toolbox clean-prefixes

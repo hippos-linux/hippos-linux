@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Action
+Name=Run in another game's prefix
+Icon=emblem-symbolic-link
+Profiles=game;
+
+[X-Action-Profile game]
+Folders=/userdata/roms/windows;
+Basenames=*.pc;*.exe;
+MimeTypes=all/all;
+SelectionCount==1
+ShowIfTrue=test %d = /userdata/roms/windows
+Exec=/usr/lib/hippos/hippos-wine-toolbox share-prefix %f

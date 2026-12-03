@@ -101,7 +101,12 @@ init_wine() {
     load_settings
 
     WINE_VERSION="$(get_setting wine-runner)"
-    [[ -z "${WINE_VERSION}" ]] && WINE_VERSION="${HIPPOS_RUNNER:-wine-tkg}"
+    [[ -z "${WINE_VERSION}" ]] && WINE_VERSION="${HIPPOS_RUNNER:-}"
+    if [[ -z "${WINE_VERSION}" ]]; then
+        WINE_VERSION="$(get_setting core)"
+        [[ "${WINE_VERSION}" == "wine" || "${WINE_VERSION}" == "wine-default" ]] && WINE_VERSION=""
+    fi
+    [[ -z "${WINE_VERSION}" ]] && WINE_VERSION="wine-tkg"
     [[ "${WINE_VERSION}" == "proton" ]] && WINE_VERSION="wine-proton"
 
     if [[ "${WINE_VERSION}" == "umu" ]]; then
@@ -375,6 +380,27 @@ move_installed() {
     mv --backup=t "${file}" "${USER_DIR}/installed.${kind}"
 }
 
+mf_install() {
+    setting_on mf || return 0
+    if [[ "${USE_UMU}" == "1" ]]; then
+        echo "[hippos-wine] Media Foundation: not available with the umu runner" >&2
+        return 0
+    fi
+    grep -qx mf "${WINEPOINT}/winetricks.log" 2>/dev/null && return 0
+    es_notify "Installing Media Foundation for this game. This needs the internet and can take a few minutes."
+    if ! run_winetricks -q mf; then
+        es_notify "Media Foundation could not be installed. The game starts without it."
+        return 0
+    fi
+    wait_wineserver 60 || true
+}
+
+run_winetricks() {
+    [[ "${WINEARCH:-}" == "win32" && -d "${WINEPOINT}/drive_c/windows/syswow64" ]] \
+        && rm -r -- "${WINEPOINT}/drive_c/windows/syswow64"
+    WINEPREFIX="${WINEPOINT}" WINE="${WINE}" WINESERVER="${WINESERVER}" winetricks "$@"
+}
+
 redist_install() {
     local file name
     [[ -d "${USER_DIR}/exe" && "${USE_UMU}" != "1" ]] || return 0
@@ -612,6 +638,7 @@ prepare_prefix() {
     reg_install || return 1
     fonts_install || return 1
     sandboxing_prefix || return 1
+    mf_install || return 1
     dxvk_install
 }
 
@@ -640,20 +667,20 @@ play_wine() {
 }
 
 play_pc() {
-    WINEPOINT="${WINE_BOTTLE_DIR}/${WINE_VERSION}/${ROMGAMENAME}.wine"
+    WINEPOINT="$(game_prefix)"
     prepare_prefix || return 1
     run_autorun "${GAMENAME}"
 }
 
 play_exe() {
-    WINEPOINT="${WINE_BOTTLE_DIR}/${WINE_VERSION}/${ROMGAMENAME}.wine"
+    WINEPOINT="$(game_prefix)"
     prepare_prefix || return 1
     (cd "${ROMBASEDIR}" && wine_cmd ${VDESKTOP} "${ROMGAMENAME}")
     wait_wineserver 0
 }
 
 play_winetgz() {
-    WINEPOINT="${WINE_BOTTLE_DIR}/${WINE_VERSION}/${ROMGAMENAME}.wine"
+    WINEPOINT="$(game_prefix)"
     set_prefix_arch "${WINEPOINT}" || return 1
     wine_options
     if [[ ! -e "${WINEPOINT}" ]]; then
@@ -666,6 +693,7 @@ play_winetgz() {
     reg_install || return 1
     fonts_install || return 1
     sandboxing_prefix || return 1
+    mf_install || return 1
     dxvk_install || return 1
     run_autorun "${WINEPOINT}"
 }
@@ -691,7 +719,7 @@ unmount_squashfs() {
 }
 
 play_squashfs() {
-    local savepoint="${WINE_BOTTLE_DIR}/${WINE_VERSION}/${ROMGAMENAME}.wine"
+    local savepoint="$(game_prefix)"
     WINEPOINT="${WINE_RUN_DIR}/${ROMGAMENAME}"
     SQUASHFSPOINT="${WINE_RUN_DIR}/squashfs_${ROMGAMENAME}"
     IDMAPPOINT="${WINE_RUN_DIR}/idmap_${ROMGAMENAME}"
@@ -714,8 +742,25 @@ play_squashfs() {
     create_or_update_prefix || return 1
     reg_install || return 1
     fonts_install || return 1
+    mf_install || return 1
     dxvk_install || return 1
     run_autorun "${WINEPOINT}"
+}
+
+write_autorun() {
+    local exe="$1"
+    [[ "${exe}" == *'"'* ]] && { echo "[hippos-wine] can't write a program name containing a double quote: ${exe}" >&2; return 1; }
+    if [[ -e "${WINEPOINT}/autorun.cmd" ]]; then
+        mv --backup=t "${WINEPOINT}/autorun.cmd" "${WINEPOINT}/autorun.cmd.bak" || return 1
+    fi
+    printf 'DIR=%s\nCMD="%s"\n' "$(dirname "${exe}")" "$(basename "${exe}")" > "${WINEPOINT}/autorun.cmd"
+}
+
+game_prefix() {
+    case "${GAMEEXT,,}" in
+        wine) echo "${GAMENAME}" ;;
+        *)    echo "${WINE_BOTTLE_DIR}/${WINE_VERSION}/${ROMGAMENAME}.wine" ;;
+    esac
 }
 
 create_autorun_cmd() {
@@ -808,7 +853,8 @@ usage() {
     local action
     for action in "play <game>.exe|pc|wine|wsquashfs|wtgz" "install <game>.exe|iso|msi" "tricks <game>.wine <verb>..." \
                   "createprefix <game>" "wine2squashfs <game>.wine" "wine2winetgz <game>.wine" \
-                  "autorun <game> [drive_c/P*]" "autorun-list <game>" "autorun-count <game>" "stop"; do
+                  "autorun <game> [drive_c/P*]" "autorun-list <game>" "autorun-count <game>" \
+                  "autorun-write <game> <exe path inside the game>" "prefix-path <game>" "stop"; do
         printf '  %s %s %s\n' "$0" "${SYSTEM:-windows}" "${action}" >&2
     done
     exit 1
@@ -863,7 +909,7 @@ case "${ACTION}" in
                 set_prefix_arch "${WINEPOINT}" "${ACTION}"
                 ;;
             wtgz|pc|exe|wsquashfs)
-                WINEPOINT="${WINE_BOTTLE_DIR}/${WINE_VERSION}/${ROMGAMENAME}.wine"
+                WINEPOINT="$(game_prefix)"
                 set_prefix_arch "${WINEPOINT}" "${ACTION}"
                 if [[ -d "${WINEPOINT}" ]]; then
                     echo "WINEPREFIX: '${WINEPOINT}' already exists"
@@ -878,7 +924,7 @@ case "${ACTION}" in
         esac
         if [[ "${ACTION}" == "tricks" && $# -gt 3 ]]; then
             shift 3
-            WINEPREFIX="${WINEPOINT}" winetricks "$@"
+            run_winetricks "$@"
         fi
         exit $?
         ;;
@@ -889,7 +935,12 @@ case "${ACTION}" in
         ;;
 
     wine2winetgz)
-        (cd "${GAMENAME}" && tar cf - -- * | gzip -c > "${G_ROMS_DIR}/${ROMGAMENAME%.*}.wtgz")
+        target="${G_ROMS_DIR}/${ROMGAMENAME%.*}.wtgz"
+        if ! (set -o pipefail; tar -C "${GAMENAME}" -cf - . | gzip -c > "${target}.part"); then
+            rm -f -- "${target}.part"
+            exit 1
+        fi
+        mv -- "${target}.part" "${target}"
         exit $?
         ;;
 
@@ -913,10 +964,22 @@ case "${ACTION}" in
             read -r -p "Entry to write to autorun.cmd: " choice
         fi
         [[ "${choice}" =~ ^[1-9][0-9]*$ && ${choice} -le ${#AUTORUN_FOUNDEXE[@]} ]] || exit 2
-        [[ -e "${WINEPOINT}/autorun.cmd" ]] && mv --backup=t "${WINEPOINT}/autorun.cmd" "${WINEPOINT}/autorun.cmd.bak"
-        printf 'DIR=%s\nCMD="%s"\n' "$(dirname "${AUTORUN_FOUNDEXE[$((choice - 1))]}")" \
-            "$(basename "${AUTORUN_FOUNDEXE[$((choice - 1))]}")" > "${WINEPOINT}/autorun.cmd"
+        write_autorun "${AUTORUN_FOUNDEXE[$((choice - 1))]}" || exit 1
         echo "Written: ${WINEPOINT}/autorun.cmd"
+        exit 0
+        ;;
+
+    autorun-write)
+        WINEPOINT="$(cd "${GAMENAME}" && pwd)" || { echo "Can't enter '${GAMENAME}'" >&2; exit 1; }
+        [[ -f "${WINEPOINT}/${AUTORUN_FILEMASK}" ]] || { echo "Not found: '${WINEPOINT}/${AUTORUN_FILEMASK}'" >&2; exit 1; }
+        write_autorun "${AUTORUN_FILEMASK}"
+        exit $?
+        ;;
+
+    prefix-path)
+        [[ -e "${GAMENAME}" ]] || usage
+        init_wine 2>/dev/null
+        game_prefix
         exit 0
         ;;
 

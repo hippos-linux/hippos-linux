@@ -737,6 +737,14 @@ def _reap_children() -> None:
         if pid == 0:
             return
 
+def _stop_cursor_hider(conf: dict[str, str], ctx: LaunchContext) -> bool:
+    if not _game_bool(conf, ctx, 'force_mouse'):
+        return False
+    return subprocess.run(['pkill', '-u', str(os.getuid()), '-x', 'unclutter'], check=False).returncode == 0
+
+def _start_cursor_hider() -> None:
+    subprocess.run(['unclutter', '--noevents', '-b'], check=False)
+
 def _stop_leftover_game_processes(launcher_children: set[int]) -> None:
     def leftovers() -> set[int]:
         return _child_pids() - launcher_children
@@ -782,6 +790,7 @@ def _run_game_command(
     if _hud_config_path() is not None and emulator is not None and emulator.hud_wrapper and _hud_supported(ctx.system):
         cmd = ['mangohud'] + cmd
     launcher_children: set[int] = set()
+    cursor_hider_stopped = _stop_cursor_hider(conf, ctx)
     try:
         with game_monitor_primary(ctx), game_handheld_controller(conf, ctx):
             with wheel_proxy_context(ctx, env):
@@ -806,6 +815,8 @@ def _run_game_command(
                         return result
     finally:
         _stop_leftover_game_processes(launcher_children)
+        if cursor_hider_stopped:
+            _start_cursor_hider()
         _restore_crt_resolution()
 
 WINE_NO_INSTALLER_PROMPTS = 'mscoree=d;mshtml=d'

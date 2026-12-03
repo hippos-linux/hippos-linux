@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+ROMS_DIR="/userdata/roms/windows"
+BOTTLES_DIR="/userdata/wine-bottles/windows"
+TITLE="Windows game"
+
+error() {
+    zenity --error --title="${TITLE}" --text="$1" 2>/dev/null
+    exit 1
+}
+
+info() {
+    zenity --info --title="${TITLE}" --text="$1" 2>/dev/null
+}
+
+run_with_progress() {
+    local text="$1" log
+    shift
+    log="$(mktemp)"
+    "$@" >"${log}" 2>&1 &
+    local pid=$!
+    while kill -0 "${pid}" 2>/dev/null; do
+        echo "#${text}"
+        sleep 1
+    done | zenity --progress --pulsate --no-cancel --auto-close --title="${TITLE}" --text="${text}" 2>/dev/null
+    wait "${pid}"
+    local ret=$?
+    [[ ${ret} -ne 0 ]] && zenity --text-info --title="${TITLE}: failed" --filename="${log}" --width=700 --height=400 2>/dev/null
+    rm -f "${log}"
+    return ${ret}
+}
+
+game_title() {
+    local name
+    name="$(basename "$1")"
+    echo "${name%.*}"
+}
+
+set_program() {
+    local game="$1" exes=() choice
+    mapfile -t exes < <(hippos-wine windows autorun-list "${game}" 2>/dev/null)
+    [[ ${#exes[@]} -gt 0 ]] || error "No Windows program (.exe) found in\n${game}"
+    choice="$(printf '%s\n' "${exes[@]}" | zenity --list --title="${TITLE}" \
+        --text="Which program starts $(game_title "${game}")?" --column="Program" --width=700 --height=450 2>/dev/null)" || exit 0
+    [[ -n "${choice}" ]] || exit 0
+    hippos-wine windows autorun-write "${game}" "${choice}" || error "Could not write autorun.cmd"
+    info "$(game_title "${game}") now starts:\n${choice}"
+}
+
+compress() {
+    local game="$1" format target
+    format="$(zenity --list --radiolist --title="${TITLE}" --text="Compress $(game_title "${game}") as:" \
+        --column="" --column="Format" --column="Best for" --width=600 --height=250 \
+        TRUE wsquashfs "Big games. Only saves and changes take new space." \
+        FALSE wtgz "Small games that write a lot." 2>/dev/null)" || exit 0
+    target="${ROMS_DIR}/$(game_title "${game}").${format}"
+    [[ -e "${target}" ]] && error "$(basename "${target}") already exists."
+    if [[ "${format}" == wsquashfs ]]; then
+        run_with_progress "Compressing $(game_title "${game}")..." hippos-wine windows wine2squashfs "${game}" || exit 1
+    else
+        run_with_progress "Compressing $(game_title "${game}")..." hippos-wine windows wine2winetgz "${game}" || exit 1
+    fi
+    if zenity --question --title="${TITLE}" --default-cancel --width=450 \
+        --text="Created $(basename "${target}").\n\nDelete the original folder $(basename "${game}")? Otherwise the game is listed twice." 2>/dev/null; then
+        rm -rf --one-file-system -- "${game}"
+    fi
+    curl -sf "http://127.0.0.1:1234/reloadgames" >/dev/null 2>&1 || true
+}
+
+tricks() {
+    local game="$1" verbs
+    verbs="$(zenity --entry --title="${TITLE}" --width=500 \
+        --text="Winetricks verbs to install into $(game_title "${game}")'s prefix, separated by spaces\n(for example: vcrun2019 d3dx9 xact):" 2>/dev/null)" || exit 0
+    [[ -n "${verbs// /}" ]] || exit 0
+    read -r -a verbs <<<"${verbs}"
+    xterm -T "Winetricks: $(game_title "${game}")" -hold -e hippos-wine windows tricks "${game}" "${verbs[@]}"
+}
+
+rom_exists() {
+    local pattern
+    pattern="$(sed 's/[][*?\\]/\\&/g' <<<"$1")"
+    [[ -n "$(find "${ROMS_DIR}" -name "${pattern}" -print -quit 2>/dev/null)" ]]
+}
+
+prefix_game() {
+    local name
+    name="$(basename "$1")"
+    echo "${name%.*}"
+}
+
+orphaned() {
+    local prefix="$1"
+    rom_exists "$(prefix_game "${prefix}")" && return 1
+    [[ -L "${prefix}" ]] && return 0
+    ! is_shared "${prefix}"
+}
+
+prefix_users() {
+    local link
+    for link in "${BOTTLES_DIR}"/*/*.wine; do
+        [[ -L "${link}" ]] && rom_exists "$(prefix_game "${link}")" && readlink -f "${link}"
+    done
+}
+
+is_shared() {
+    local target
+    target="$(readlink -f "$1")"
+    grep -qxF -- "${target}" < <(prefix_users)
+}
+
+share_prefix() {
+    local game="$1" prefix runner candidates=() choice
+    prefix="$(hippos-wine windows prefix-path "${game}")" || error "Could not find the prefix for $(game_title "${game}")"
+    runner="$(dirname "${prefix}")"
+    for choice in "${runner}"/*.pc.wine "${runner}"/*.exe.wine; do
+        [[ -d "${choice}" && ! -L "${choice}" && "${choice}" != "${prefix}" ]] && candidates+=("$(basename "${choice}")")
+    done
+    [[ ${#candidates[@]} -gt 0 ]] || error "No other prefixes for runner $(basename "${runner}") yet. Start another game once to create one."
+    choice="$(printf '%s\n' "${candidates[@]}" | zenity --list --title="${TITLE}" --width=600 --height=450 \
+        --text="Run $(game_title "${game}") in the prefix of:" --column="Prefix" 2>/dev/null)" || exit 0
+    [[ -n "${choice}" ]] || exit 0
+    if [[ -d "${prefix}" && ! -L "${prefix}" ]]; then
+        is_shared "${prefix}" && error "Other games run in $(game_title "${game}")'s prefix. Move them to another prefix first."
+        zenity --question --title="${TITLE}" --default-cancel --width=450 \
+            --text="$(game_title "${game}") already has its own prefix. Delete it, including any saves stored inside it?" 2>/dev/null || exit 0
+        rm -rf --one-file-system -- "${prefix}" || error "Could not delete the old prefix"
+    fi
+    zenity --question --title="${TITLE}" --width=450 \
+        --text="Both games will share settings, installed components and any saves stored inside the prefix. Continue?" 2>/dev/null || exit 0
+    mkdir -p "${runner}"
+    ln -sfn "${runner}/${choice}" "${prefix}" || error "Could not link the prefix"
+    info "$(game_title "${game}") now uses the prefix of ${choice%.wine}."
+}
+
+clean_prefixes() {
+    local prefix rows=() selected deleted=0 failed=0
+    for prefix in "${BOTTLES_DIR}"/*/*.wine "${BOTTLES_DIR}"/*.work; do
+        [[ -e "${prefix}" || -L "${prefix}" ]] || continue
+        orphaned "${prefix}" || continue
+        rows+=(TRUE "${prefix}" "$(du -sh "${prefix}" 2>/dev/null | cut -f1)")
+    done
+    [[ ${#rows[@]} -gt 0 ]] || { info "Every prefix belongs to a game in ${ROMS_DIR}. Nothing to clean up."; exit 0; }
+    selected="$(zenity --list --checklist --title="${TITLE}" --width=800 --height=450 --separator=$'\n' \
+        --text="These prefixes belong to games that are no longer in ${ROMS_DIR}.\nTicked ones are deleted, including any saves stored inside them." \
+        --column="Delete" --column="Prefix" --column="Size" "${rows[@]}" 2>/dev/null)" || exit 0
+    [[ -n "${selected}" ]] || exit 0
+    while IFS= read -r prefix; do
+        [[ "${prefix}" == "${BOTTLES_DIR}"/* ]] && orphaned "${prefix}" || continue
+        if rm -rf --one-file-system -- "${prefix}"; then
+            deleted=$((deleted + 1))
+        else
+            failed=$((failed + 1))
+        fi
+    done <<<"${selected}"
+    info "Deleted ${deleted} prefix(es).$([[ ${failed} -gt 0 ]] && echo "\n${failed} could not be deleted.")"
+}
+
+case "${1:-}" in
+    set-program|compress|tricks|share-prefix)
+        [[ -e "${2:-}" ]] || { echo "usage: $0 $1 <game>" >&2; exit 1; } ;;
+esac
+
+case "${1:-}" in
+    set-program)    set_program "$2" ;;
+    compress)       compress "$2" ;;
+    tricks)         tricks "$2" ;;
+    share-prefix)   share_prefix "$2" ;;
+    clean-prefixes) clean_prefixes ;;
+    *) echo "usage: $0 set-program|compress|tricks|share-prefix <game> | clean-prefixes" >&2; exit 1 ;;
+esac
