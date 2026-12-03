@@ -29,8 +29,6 @@ fi
 
 log "system.kernel is '${VARIANT}' (was '${PREV_VARIANT:-unset}') — regenerating GRUB"
 if update-grub 2>/dev/null; then
-    mkdir -p "$(dirname "${STATE_FILE}")"
-    printf '%s\n' "${VARIANT}" > "${STATE_FILE}"
     log "GRUB updated — takes effect on next reboot"
 else
     warn "update-grub failed — kernel selection will apply after a later successful update-grub"

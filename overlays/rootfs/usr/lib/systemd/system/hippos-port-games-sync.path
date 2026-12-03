@@ -1,6 +1,9 @@
 [Unit]
 Description=Watch the port game folders for added or removed games
+DefaultDependencies=no
 After=local-fs.target userdata.mount hippos-roms-pool.service
+Conflicts=shutdown.target
+Before=shutdown.target
 
 [Path]
 PathChanged=/userdata/roms/fallout1-ce

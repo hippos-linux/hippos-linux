@@ -4,8 +4,10 @@ After=greetd.service userdata.mount
 Wants=userdata.mount
 
 [Service]
-Type=oneshot
-TimeoutStartSec=600
+Type=exec
+Nice=19
+IOSchedulingClass=idle
+RuntimeMaxSec=600
 ExecStart=/usr/lib/hippos/capture-boot-logs
 
 [Install]

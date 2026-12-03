@@ -1,6 +1,7 @@
 [Unit]
 Description=HippOS network ROM shares
 After=network.target userdata.mount hippos-roms-pool.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

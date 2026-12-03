@@ -1,5 +1,6 @@
 [Unit]
 Description=HippOS network ROM source config watcher
+StartLimitIntervalSec=0
 
 [Path]
 PathChanged=/userdata/system/configs/hippos/roms-sources.conf

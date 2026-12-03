@@ -1,13 +1,12 @@
 [Unit]
 Description=HippOS Kernel Selection (GRUB_DEFAULT sync from system.kernel)
-After=local-fs.target userdata.mount
+After=local-fs.target userdata.mount hippos-update-grub.service
 Wants=userdata.mount
-Before=greetd.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-TimeoutStartSec=60
+TimeoutStartSec=10min
 ExecStart=/usr/lib/hippos/hippos-select-kernel
 
 [Install]
