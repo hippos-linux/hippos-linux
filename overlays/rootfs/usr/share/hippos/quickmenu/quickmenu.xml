@@ -13,7 +13,7 @@
 	<vgroup role="header">
 		<feature display='${G=$(curl -s http://127.0.0.1:1234/runningGame | jq -r ".name // empty"); echo "${G:-Quick menu}"}'>
 			<text display='${[ "$(hippos-record is_running)" = true ] &amp;&amp; echo "● REC"}' refresh="2" />
-			<text display='${cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -1 | sed "s/$/%/"}' refresh="30" />
+			<text display='${for b in /sys/class/power_supply/*; do [ "$(cat "$b/type" 2>/dev/null)" = Battery ] &amp;&amp; [ "$(cat "$b/scope" 2>/dev/null)" != Device ] &amp;&amp; cat "$b/capacity" 2>/dev/null &amp;&amp; break; done | sed "s/$/%/"}' refresh="30" />
 			<text display='${date +%H:%M}' refresh="10" />
 		</feature>
 		<feature>

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 case "${1:-}" in
     --full)
-        _cpu_cores="$(grep -m1 'cpu cores' /proc/cpuinfo 2>/dev/null | cut -d: -f2 | xargs)"
-        _cpu_threads="$(grep -c '^processor' /proc/cpuinfo 2>/dev/null)"
-        echo "CPU:$(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2 | xargs) (${_cpu_cores}C/${_cpu_threads}T)"
+        _cpu_model="$(lscpu | sed -n 's/^ *Model name: *//p' | awk '!seen[$0]++' | paste -sd '+' | sed 's/+/ + /g')"
+        _cpu_cores="$(lscpu -p=core,socket | grep -v '^#' | sort -u | wc -l)"
+        _cpu_threads="$(nproc)"
+        echo "CPU:${_cpu_model} (${_cpu_cores}C/${_cpu_threads}T)"
         echo "MEMORY:$(free -h | awk '/^Mem:/{print $3 " / " $2}')"
         echo "KERNEL:$(uname -r)"
         echo "HOSTNAME:$(hostname)"

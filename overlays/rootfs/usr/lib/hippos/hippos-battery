@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 LOG="/userdata/system/logs/hippos-battery.log"
+ES_API="http://127.0.0.1:1234"
 mkdir -p "$(dirname "${LOG}")"
 exec >> "${LOG}" 2>&1
 
@@ -31,6 +32,8 @@ ac_connected() {
 
 osd_warn() {
     local msg="$1"
+    curl -sf -X POST -H 'Content-Type: text/plain' --data "$(printf '%b' "${msg}")" \
+        "${ES_API}/notify" >/dev/null 2>&1 && return
     DISPLAY=:0 zenity --warning --no-wrap --timeout=8 \
         --title="HippOS Battery" --text="${msg}" &>/dev/null &
 }
