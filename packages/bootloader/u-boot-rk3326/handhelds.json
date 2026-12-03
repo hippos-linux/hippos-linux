@@ -1,0 +1,416 @@
+{
+  "page": {
+    "chip": "RK3326",
+    "bootScript": "boot.ini",
+    "searchExample": "R36S, XF40H, RG351",
+    "wiredGroup": "R36S and its clones",
+    "wiredName": "an R36S",
+    "wiredVersion": "the right R36S or clone version",
+    "panelHint": "R36S screens differ from unit to unit. The board name is printed on the circuit board, and is in the .dtb file on the handheld's original card. Names like \"clone type1 panel3\" are the ones ArkOS for clones uses."
+  },
+  "autoDetected": [
+    "Odroid Go Advance",
+    "Odroid Go Super",
+    "Odroid Go 3",
+    "Anbernic RG351M",
+    "Anbernic RG351V",
+    "Powkiddy RGB10",
+    "GameForce Chi",
+    "MagicX XU10"
+  ],
+  "boards": [
+    {
+      "id": "r36s",
+      "name": "R36S",
+      "fdtfile": "rk3326-gameconsole-r36s.dtb",
+      "hint": "the original R36S",
+      "deviceFile": false
+    },
+    {
+      "id": "r33s",
+      "name": "R33S",
+      "fdtfile": "rk3326-gameconsole-r33s.dtb"
+    },
+    {
+      "id": "eeclone",
+      "name": "EE clone",
+      "fdtfile": "rk3326-gameconsole-eeclone.dtb"
+    },
+    {
+      "id": "eeclone-type2",
+      "name": "EE clone, type 2",
+      "fdtfile": "rk3326-gameconsole-eeclone-type2.dtb",
+      "hint": "if the sticks do nothing with eeclone.txt"
+    },
+    {
+      "id": "xu-mini-m",
+      "name": "MagicX XU-Mini M",
+      "fdtfile": "rk3326-magicx-xu-mini-m.dtb"
+    },
+    {
+      "id": "g350",
+      "name": "BatleXP G350",
+      "fdtfile": "rk3326-batlexp-g350.dtb"
+    },
+    {
+      "id": "powkiddy-rgb10x",
+      "name": "Powkiddy RGB10X",
+      "fdtfile": "rk3326-powkiddy-rgb10x.dtb"
+    },
+    {
+      "id": "powkiddy-rgb20s",
+      "name": "Powkiddy RGB20S",
+      "fdtfile": "rk3326-powkiddy-rgb20s.dtb"
+    },
+    {
+      "id": "sunyao-g02",
+      "name": "Sunyao G02",
+      "fdtfile": "rk3326-sunyao-g02.dtb",
+      "hint": "also sold as Lenovo GO2"
+    },
+    {
+      "id": "xifan-dc35v",
+      "name": "XiFan DC35V",
+      "fdtfile": "rk3326-xifan-dc35v.dtb"
+    },
+    {
+      "id": "xifan-dc40v",
+      "name": "XiFan DC40V",
+      "fdtfile": "rk3326-xifan-dc40v.dtb"
+    },
+    {
+      "id": "xifan-dc45v",
+      "name": "XiFan DC45V",
+      "fdtfile": "rk3326-xifan-dc45v.dtb"
+    },
+    {
+      "id": "xifan-mini40",
+      "name": "XiFan Mini40",
+      "fdtfile": "rk3326-xifan-mini40.dtb"
+    },
+    {
+      "id": "xifan-mymini",
+      "name": "XiFan MyMini",
+      "fdtfile": "rk3326-xifan-mymini.dtb"
+    },
+    {
+      "id": "xifan-r36max",
+      "name": "XiFan R36 Max",
+      "fdtfile": "rk3326-xifan-r36max.dtb"
+    },
+    {
+      "id": "xifan-r36max-type2",
+      "name": "XiFan R36 Max, type 2",
+      "fdtfile": "rk3326-xifan-r36max-type2.dtb",
+      "hint": "if the screen stays dark with xifan-r36max.txt"
+    },
+    {
+      "id": "xifan-r36max2",
+      "name": "XiFan R36 Max2",
+      "fdtfile": "rk3326-xifan-r36max2.dtb"
+    },
+    {
+      "id": "xifan-r36pro",
+      "name": "XiFan R36 Pro",
+      "fdtfile": "rk3326-xifan-r36pro.dtb"
+    },
+    {
+      "id": "xifan-rf35h",
+      "name": "XiFan RF35H",
+      "fdtfile": "rk3326-xifan-rf35h.dtb"
+    },
+    {
+      "id": "xifan-rf40h",
+      "name": "XiFan RF40H",
+      "fdtfile": "rk3326-xifan-rf40h.dtb"
+    },
+    {
+      "id": "xifan-rf45v",
+      "name": "XiFan RF45V",
+      "fdtfile": "rk3326-xifan-rf45v.dtb"
+    },
+    {
+      "id": "xifan-xf28",
+      "name": "XiFan XF28",
+      "fdtfile": "rk3326-xifan-xf28.dtb"
+    },
+    {
+      "id": "xifan-xf35h",
+      "name": "XiFan XF35H",
+      "fdtfile": "rk3326-xifan-xf35h.dtb"
+    },
+    {
+      "id": "xifan-xf40h",
+      "name": "XiFan XF40H",
+      "fdtfile": "rk3326-xifan-xf40h.dtb"
+    },
+    {
+      "id": "xifan-xf40v",
+      "name": "XiFan XF40V",
+      "fdtfile": "rk3326-xifan-xf40v.dtb"
+    },
+    {
+      "id": "xifan-xf45v",
+      "name": "XiFan XF45V",
+      "fdtfile": "rk3326-xifan-xf45v.dtb"
+    },
+    {
+      "id": "aislpc-k36s",
+      "name": "AISLPC K36S",
+      "fdtfile": "rk3326-aislpc-k36s.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "aislpc-r36t",
+      "name": "AISLPC R36T",
+      "fdtfile": "rk3326-aislpc-r36t.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "aislpc-r36tmax",
+      "name": "AISLPC R36T Max",
+      "fdtfile": "rk3326-aislpc-r36tmax.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "anbernic-rg351mp",
+      "name": "Anbernic RG351MP",
+      "fdtfile": "rk3326-anbernic-rg351mp.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "anbernic-rg351p",
+      "name": "Anbernic RG351P",
+      "fdtfile": "rk3326-anbernic-rg351p.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "coolboy-rs16",
+      "name": "CoolBoy RS-16",
+      "fdtfile": "rk3326-coolboy-rs16.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "diium-dr28s",
+      "name": "Diium DR28S",
+      "fdtfile": "rk3326-diium-dr28s.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-hg36",
+      "name": "HG36",
+      "fdtfile": "rk3326-gameconsole-hg36.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-k36",
+      "name": "Kinhank K36",
+      "fdtfile": "rk3326-gameconsole-k36.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-o30s",
+      "name": "O30S",
+      "fdtfile": "rk3326-gameconsole-o30s.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r36h",
+      "name": "R36H",
+      "fdtfile": "rk3326-gameconsole-r36h.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r36hpromax",
+      "name": "R36H Pro Max",
+      "fdtfile": "rk3326-gameconsole-r36hpromax.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r36s-sauce-panel1",
+      "name": "R36S Soy Sauce, panel 1",
+      "fdtfile": "rk3326-gameconsole-r36s-sauce-panel1.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r36s-sauce-panel2",
+      "name": "R36S Soy Sauce, panel 2",
+      "fdtfile": "rk3326-gameconsole-r36s-sauce-panel2.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r36s-sauce-panel3",
+      "name": "R36S Soy Sauce, panel 3",
+      "fdtfile": "rk3326-gameconsole-r36s-sauce-panel3.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r36s-sauce-panel4",
+      "name": "R36S Soy Sauce, panel 4",
+      "fdtfile": "rk3326-gameconsole-r36s-sauce-panel4.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r36s-sauce-panel5",
+      "name": "R36S Soy Sauce, panel 5",
+      "fdtfile": "rk3326-gameconsole-r36s-sauce-panel5.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r36splus",
+      "name": "R36S Plus",
+      "fdtfile": "rk3326-gameconsole-r36splus.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r36ultra",
+      "name": "R36 Ultra",
+      "fdtfile": "rk3326-gameconsole-r36ultra.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r36ultrax",
+      "name": "R36 Ultra X",
+      "fdtfile": "rk3326-gameconsole-r36ultrax.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r36xx",
+      "name": "R36XX",
+      "fdtfile": "rk3326-gameconsole-r36xx.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r40s",
+      "name": "R40S",
+      "fdtfile": "rk3326-gameconsole-r40s.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r40xx",
+      "name": "R40XX",
+      "fdtfile": "rk3326-gameconsole-r40xx.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r40xxpromax",
+      "name": "R40XX Pro Max",
+      "fdtfile": "rk3326-gameconsole-r40xxpromax.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r45h",
+      "name": "R45H",
+      "fdtfile": "rk3326-gameconsole-r45h.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r46h",
+      "name": "R46H",
+      "fdtfile": "rk3326-gameconsole-r46h.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r50h",
+      "name": "R50H",
+      "fdtfile": "rk3326-gameconsole-r50h.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-r50s",
+      "name": "R50S",
+      "fdtfile": "rk3326-gameconsole-r50s.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-rg36",
+      "name": "RG36",
+      "fdtfile": "rk3326-gameconsole-rg36.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-rg36pro",
+      "name": "RG36 Pro",
+      "fdtfile": "rk3326-gameconsole-rg36pro.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-rx6h",
+      "name": "RX6H",
+      "fdtfile": "rk3326-gameconsole-rx6h.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-t16max",
+      "name": "T16 Max",
+      "fdtfile": "rk3326-gameconsole-t16max.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-u8",
+      "name": "U8",
+      "fdtfile": "rk3326-gameconsole-u8.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "gameconsole-u8-v2",
+      "name": "U8, panel 2",
+      "fdtfile": "rk3326-gameconsole-u8-v2.dtb",
+      "hint": "not tested on hardware yet; if the screen stays dark with gameconsole-u8.txt"
+    },
+    {
+      "id": "gameconsole-xgb36",
+      "name": "XGB36",
+      "fdtfile": "rk3326-gameconsole-xgb36.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "portablegame-a10mini",
+      "name": "YMC A10Mini",
+      "fdtfile": "rk3326-portablegame-a10mini.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "portablegame-a10mini-v4",
+      "name": "YMC A10Mini V4",
+      "fdtfile": "rk3326-portablegame-a10mini-v4.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "powkiddy-rgb10max1",
+      "name": "Powkiddy RGB10 Max",
+      "fdtfile": "rk3326-powkiddy-rgb10max1.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "powkiddy-rgb10max2",
+      "name": "Powkiddy RGB10 Max 2",
+      "fdtfile": "rk3326-powkiddy-rgb10max2.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "powkiddy-rgbv10",
+      "name": "Powkiddy RGBV10",
+      "fdtfile": "rk3326-powkiddy-rgbv10.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "powkiddy-rp1",
+      "name": "RetroBox P1 (RP1)",
+      "fdtfile": "rk3326-powkiddy-rp1.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "xifan-rf45h",
+      "name": "XiFan RF45H",
+      "fdtfile": "rk3326-xifan-rf45h.dtb",
+      "hint": "not tested on hardware yet"
+    },
+    {
+      "id": "xifan-rf55h",
+      "name": "XiFan RF55H",
+      "fdtfile": "rk3326-xifan-rf55h.dtb",
+      "hint": "not tested on hardware yet"
+    }
+  ]
+}

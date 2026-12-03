@@ -56,7 +56,13 @@ fdt addr ${fdt_addr_r}
 fdt resize 65536
 if test -e ${bootpart} overlays/mipi-panel.dtbo; then
     load ${bootpart} ${fdtoverlay_addr_r} overlays/mipi-panel.dtbo
-    fdt apply ${fdtoverlay_addr_r}
+    if fdt apply ${fdtoverlay_addr_r}; then
+        echo "Panel overlay applied"
+    else
+        echo "Panel overlay failed; booting ${fdtfile} without it"
+        load ${bootpart} ${fdt_addr_r} ${bootdir}/dtbs/${fdtfile}
+        fdt addr ${fdt_addr_r}
+    fi
 fi
 
 setenv bootargs "${bootargs} hippos.hwrev=${hwrev}"

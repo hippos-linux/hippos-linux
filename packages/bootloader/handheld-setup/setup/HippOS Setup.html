@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HippOS Setup</title>
+<script src="setup/devices.js"></script>
+<style>
+  :root {
+    --bg: #11131a; --panel: #1a1d27; --line: #2c3040; --text: #e8eaf0; --muted: #9298a8;
+    --accent: #5fb4ff; --ok: #5fd38d; --warn: #ffb35f; --bad: #ff6b6b;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 28px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-bottom: 16px; }
+  section.off { opacity: .45; pointer-events: none; }
+  h2 { font-size: 16px; margin: 0 0 12px; display: flex; gap: 10px; align-items: center; }
+  h2 .n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--line); font-size: 13px; }
+  section.done h2 .n { background: var(--ok); color: #0b1a10; }
+  input[type=search] { width: 100%; padding: 9px 12px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; }
+  .list { max-height: 300px; overflow-y: auto; margin-top: 10px; border: 1px solid var(--line); border-radius: 7px; }
+  .group { padding: 8px 12px 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); background: var(--bg); position: sticky; top: 0; }
+  label.opt { display: flex; gap: 10px; align-items: flex-start; padding: 8px 12px; cursor: pointer; border-top: 1px solid var(--line); }
+  label.opt:hover { background: #222634; }
+  label.opt input { margin-top: 4px; }
+  .hint { color: var(--muted); font-size: 13px; }
+  button { font: inherit; padding: 9px 18px; border-radius: 7px; border: 0; background: var(--accent); color: #06121f; font-weight: 600; cursor: pointer; }
+  button.secondary { background: var(--line); color: var(--text); font-weight: 500; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .msg { margin-top: 12px; padding: 10px 12px; border-radius: 7px; background: var(--bg); border-left: 3px solid var(--line); white-space: pre-line; }
+  .msg.ok { border-color: var(--ok); } .msg.warn { border-color: var(--warn); } .msg.bad { border-color: var(--bad); }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  ol { margin: 8px 0 0; padding-left: 20px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>HippOS Setup</h1>
+  <p class="lead">Set up a freshly written HippOS card for your <span id="chip"></span> handheld. Do this on your computer, before the card's first boot.</p>
+
+  <section id="step-board">
+    <h2><span class="n">1</span>Which handheld is it?</h2>
+    <input type="search" id="board-filter">
+    <div id="board-msg" class="msg" hidden></div>
+    <div class="list" id="board-list"></div>
+  </section>
+
+  <section id="step-panel" class="off" hidden>
+    <h2><span class="n">2</span>Which screen does it have?</h2>
+    <p class="hint" id="panel-hint"></p>
+    <div class="row">
+      <button class="secondary" id="stock-button">Read it from my original card's .dtb</button>
+      <input type="file" id="stock-file" accept=".dtb" hidden>
+    </div>
+    <div id="stock-msg" class="msg" hidden></div>
+    <div class="list" id="panel-list"></div>
+  </section>
+
+  <section id="step-card" class="off">
+    <h2><span class="n" id="card-n">2</span>Write the settings to the card</h2>
+    <p class="hint">Click below and choose the card's <b>EFI</b> drive (the one with <code id="boot-script"></code> and a <code>devices</code> folder), not <b>Tools</b>.</p>
+    <div class="row">
+      <button id="write-button" disabled>Choose the card and write</button>
+    </div>
+    <div id="write-msg" class="msg" hidden></div>
+    <div id="manual" hidden>
+      <div class="msg warn">This browser can't write to the card. Use Chrome or Edge, or set it up by hand:</div>
+      <ol id="manual-steps"></ol>
+      <div class="row" id="manual-downloads"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const data = window.HIPPOS_SETUP;
+const page = data.page;
+const state = { board: null, panel: null, stockDtb: null };
+
+const $ = (id) => document.getElementById(id);
+
+const boards = data.boards.map((b) => ({ ...b, kind: "fdtfile" }));
+
+function boardChoices() {
+  const groups = [
+    { group: "Starts on its own", items: data.autoDetected.map((name) => ({ id: "auto:" + name, name, kind: "auto" })) },
+    { group: "Other handhelds", items: boards.filter((b) => !data.wiredBoards.includes(b.id)) },
+  ];
+  if (data.wiredBoards.length) {
+    groups.unshift({ group: `${page.wiredGroup} (not sure which? read it from the original card's .dtb after choosing any of them)`,
+      items: data.wiredBoards.map((id) => ({ ...boards.find((b) => b.id === id), hint: "" })) });
+  }
+  return groups;
+}
+
+function optionRow(name, value, title, hint, checked, onPick) {
+  const label = document.createElement("label");
+  label.className = "opt";
+  const input = Object.assign(document.createElement("input"), { type: "radio", name, value, checked });
+  input.addEventListener("change", onPick);
+  const text = document.createElement("div");
+  text.textContent = title;
+  if (hint) {
+    const small = document.createElement("div");
+    small.className = "hint";
+    small.textContent = hint;
+    text.append(small);
+  }
+  label.append(input, text);
+  return label;
+}
+
+function renderBoards() {
+  const filter = $("board-filter").value.trim().toLowerCase();
+  const list = $("board-list");
+  list.replaceChildren();
+  for (const { group, items } of boardChoices()) {
+    const shown = items.filter((b) => !filter || (b.name + " " + (b.hint || "")).toLowerCase().includes(filter));
+    if (!shown.length) continue;
+    const heading = document.createElement("div");
+    heading.className = "group";
+    heading.textContent = group;
+    list.append(heading);
+    for (const board of shown) {
+      list.append(optionRow("board", board.id, board.name, board.hint, state.board?.id === board.id, () => pickBoard(board)));
+    }
+  }
+}
+
+function renderPanels() {
+  const list = $("panel-list");
+  list.replaceChildren();
+  for (const panel of state.board?.panels || []) {
+    const [first, ...others] = panel.models;
+    const hint = others.length ? "Same screen as: " + others.join(", ") : "";
+    list.append(optionRow("panel", panel.id, first, hint, state.panel?.id === panel.id, () => pickPanel(panel)));
+  }
+}
+
+function pickBoard(board, found = "") {
+  state.board = board;
+  $("board-msg").hidden = !found;
+  $("board-msg").className = "msg ok";
+  $("board-msg").textContent = found;
+  state.panel = null;
+  state.stockDtb = null;
+  $("stock-msg").hidden = true;
+  const needsPanel = !!board.panels;
+  $("step-board").classList.add("done");
+  $("step-panel").hidden = !needsPanel;
+  $("step-panel").classList.toggle("off", !needsPanel);
+  $("step-panel").classList.remove("done");
+  $("card-n").textContent = needsPanel ? "3" : "2";
+  renderPanels();
+  updateCardStep();
+}
+
+function pickPanel(panel) {
+  state.panel = panel;
+  state.stockDtb = null;
+  $("step-panel").classList.add("done");
+  updateCardStep();
+}
+
+function ready() {
+  return state.board && (!state.board.panels || state.panel || state.stockDtb);
+}
+
+function updateCardStep() {
+  $("step-card").classList.toggle("off", !ready());
+  $("write-button").disabled = !ready();
+  $("write-msg").hidden = true;
+  renderManual();
+}
+
+function fdtModel(buffer) {
+  const invalid = new Error("not a device tree (.dtb) file");
+  const view = new DataView(buffer);
+  const size = buffer.byteLength;
+  if (size < 40 || view.getUint32(0) !== 0xd00dfeed) throw invalid;
+  const structOffset = view.getUint32(8), stringsOffset = view.getUint32(12);
+  const bytes = new Uint8Array(buffer);
+  const cString = (start, end) => {
+    const stop = bytes.indexOf(0, start);
+    if (start >= end || stop < 0 || stop >= end) throw invalid;
+    return new TextDecoder().decode(bytes.subarray(start, stop));
+  };
+  const align = (offset) => Math.ceil(offset / 4) * 4;
+  let at = structOffset, depth = 0;
+  while (at + 4 <= size) {
+    const token = view.getUint32(at);
+    at += 4;
+    if (token === 1) { depth++; at = align(at + cString(at, size).length + 1); }
+    else if (token === 2) { depth--; }
+    else if (token === 3) {
+      if (at + 8 > size) throw invalid;
+      const length = view.getUint32(at), nameOffset = view.getUint32(at + 4);
+      const value = at + 8;
+      if (value + length > size) throw invalid;
+      if (depth === 1 && cString(stringsOffset + nameOffset, size) === "model") return cString(value, value + length);
+      at = align(value + length);
+    }
+    else if (token === 9) break;
+    else if (token !== 4) throw invalid;
+  }
+  throw new Error("the file has no model name");
+}
+
+async function readStockDtb(file) {
+  const msg = $("stock-msg");
+  msg.hidden = false;
+  state.panel = null;
+  state.stockDtb = null;
+  $("step-panel").classList.remove("done");
+  renderPanels();
+  updateCardStep();
+  try {
+    if (file.name.toLowerCase().endsWith("-uboot.dtb")) throw new Error("this is the boot loader's file");
+    const board = state.board;
+    const buffer = await file.arrayBuffer();
+    if (state.board !== board) return;
+    const model = fdtModel(buffer).trim();
+    const sameModel = (name) => name === model;
+    if (data.unsupportedModels.some(sameModel)) {
+      msg.className = "msg bad";
+      msg.textContent = `"${model}" is a board HippOS doesn't support yet.`;
+      return;
+    }
+    const other = Object.entries(data.otherHandhelds).find(([name]) => sameModel(name));
+    if (other) {
+      const board = other[1] === "auto" ? { id: "auto:" + model, name: model, kind: "auto" } : boards.find((b) => b.id === other[1]);
+      pickBoard(board, other[1] === "auto"
+        ? `Found "${model}". It isn't ${page.wiredName}: it starts on its own and needs no settings.`
+        : `Found "${model}". It isn't ${page.wiredName}: ${board.name} is selected instead.`);
+      renderBoards();
+      return;
+    }
+    const matches = boards.flatMap((b) => (b.panels || []).filter((p) => p.matchModels.some(sameModel)).map((p) => [b, p]));
+    if (matches.length === 1) {
+      const [board, panel] = matches[0];
+      if (board.id !== state.board.id) {
+        pickBoard(board);
+        renderBoards();
+      }
+      pickPanel(panel);
+      renderPanels();
+      msg.hidden = false;
+      msg.className = "msg ok";
+      msg.textContent = `Found "${model}": ${board.name}. Its screen is selected below.`;
+    } else {
+      state.stockDtb = { name: file.name.replace(/\.dtb$/i, ".dtb"), bytes: buffer, model };
+      $("step-panel").classList.add("done");
+      updateCardStep();
+      msg.className = "msg warn";
+      msg.textContent = `The file ("${model}") will be copied to the card. On the first boot HippOS sets up the screen ` +
+        `and ${page.wiredVersion} from it; the screen stays blank for a while, then the handheld restarts by itself.`;
+    }
+  } catch (error) {
+    msg.className = "msg bad";
+    msg.textContent = `${file.name}: ${error.message}. Pick the .dtb from the original card's BOOT partition (not one ending in -uboot.dtb).`;
+  }
+}
+
+function plannedChanges() {
+  const board = state.board;
+  const selection = { board };
+  const changes = { fdtfile: null, overlay: null, stock: null };
+  if (board.kind === "fdtfile" && !state.stockDtb) changes.fdtfile = `fdtfile=${board.fdtfile}\n`;
+  if (state.panel) changes.overlay = Uint8Array.from(atob(state.panel.overlay), (c) => c.charCodeAt(0));
+  if (state.stockDtb) changes.stock = state.stockDtb;
+  return { ...selection, ...changes };
+}
+
+async function entryExists(dir, name, kind) {
+  try {
+    await (kind === "dir" ? dir.getDirectoryHandle(name) : dir.getFileHandle(name));
+    return true;
+  } catch (error) {
+    if (error.name === "NotFoundError" || error.name === "TypeMismatchError") return false;
+    throw error;
+  }
+}
+
+async function checkCard(root, board) {
+  const isBootPartition = (await entryExists(root, "devices", "dir")) &&
+    (await entryExists(root, page.bootScript));
+  if (!isBootPartition) {
+    throw new Error((await entryExists(root, "btrfs_on_windows", "dir"))
+      ? "That's the Tools drive. Choose the EFI drive on the same card."
+      : `That isn't a HippOS ${page.chip} card's EFI drive: it has no ${page.bootScript} and devices folder.`);
+  }
+  if (board.kind === "fdtfile") {
+    const dtbs = await (await root.getDirectoryHandle("current")).getDirectoryHandle("dtbs");
+    if (!(await entryExists(dtbs, board.fdtfile))) {
+      throw new Error(`This card's HippOS version has no ${board.fdtfile}. Write the latest HippOS image to the card and try again.`);
+    }
+  }
+}
+
+async function writeFile(dir, name, contents) {
+  const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+  await writable.write(contents);
+  await writable.close();
+}
+
+async function removeEntry(dir, name) {
+  if (await entryExists(dir, name)) await dir.removeEntry(name);
+}
+
+async function sameBytes(dir, name, expected) {
+  const actual = new Uint8Array(await (await (await dir.getFileHandle(name)).getFile()).arrayBuffer());
+  const wanted = typeof expected === "string" ? new TextEncoder().encode(expected) : new Uint8Array(expected);
+  return actual.length === wanted.length && actual.every((b, i) => b === wanted[i]);
+}
+
+async function stockTrees(stock) {
+  const names = [];
+  for await (const [name, handle] of stock.entries()) {
+    if (handle.kind === "file" && name.toLowerCase().endsWith(".dtb")) names.push(name);
+  }
+  return names;
+}
+
+async function applyToCard(root, changes = plannedChanges()) {
+  await checkCard(root, changes.board);
+  const overlays = await root.getDirectoryHandle("overlays", { create: true });
+  const stock = await root.getDirectoryHandle("stock", { create: true });
+  const done = [];
+
+  if (!changes.fdtfile) await removeEntry(root, "fdtfile.txt");
+  if (!changes.overlay) await removeEntry(overlays, "mipi-panel.dtbo");
+  for (const name of await stockTrees(stock)) await stock.removeEntry(name);
+
+  if (changes.stock) { await writeFile(stock, changes.stock.name, changes.stock.bytes); done.push(`copied ${changes.stock.name} to stock/`); }
+  if (changes.overlay) { await writeFile(overlays, "mipi-panel.dtbo", changes.overlay); done.push("wrote overlays/mipi-panel.dtbo"); }
+  if (changes.fdtfile) { await writeFile(root, "fdtfile.txt", changes.fdtfile); done.push("wrote fdtfile.txt"); }
+
+  const verified = (changes.fdtfile ? await sameBytes(root, "fdtfile.txt", changes.fdtfile) : !(await entryExists(root, "fdtfile.txt"))) &&
+    (changes.overlay ? await sameBytes(overlays, "mipi-panel.dtbo", changes.overlay) : !(await entryExists(overlays, "mipi-panel.dtbo"))) &&
+    (changes.stock ? await sameBytes(stock, changes.stock.name, changes.stock.bytes) && (await stockTrees(stock)).length === 1
+                   : (await stockTrees(stock)).length === 0);
+  if (!verified) throw new Error("The files on the card don't match what was written. Try another card or card reader.");
+  return done;
+}
+
+async function chooseCardAndWrite() {
+  const msg = $("write-msg");
+  msg.hidden = false;
+  msg.className = "msg";
+  msg.textContent = "Choose the card's EFI drive…";
+  try {
+    const changes = plannedChanges();
+    const root = await window.showDirectoryPicker({ id: "hippos-efi", mode: "readwrite" });
+    msg.textContent = "Writing…";
+    const done = await applyToCard(root, changes);
+    msg.className = "msg ok";
+    msg.textContent = (done.length ? done.map((d) => "✓ " + d).join("\n") : "✓ Nothing to write: this handheld needs no settings.") +
+      "\n\nDone. Eject the card safely, put it in the handheld's first slot and switch it on.";
+    $("step-card").classList.add("done");
+  } catch (error) {
+    if (error.name === "AbortError") { msg.hidden = true; return; }
+    msg.className = "msg bad";
+    msg.textContent = error.message;
+  }
+}
+
+function download(name, contents) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([contents]));
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+function renderManual() {
+  if ("showDirectoryPicker" in window) return;
+  $("manual").hidden = !ready();
+  $("write-button").hidden = true;
+  if (!ready()) return;
+  const changes = plannedChanges();
+  const steps = [], buttons = [];
+  const stale = [!changes.fdtfile && "fdtfile.txt", !changes.overlay && "overlays/mipi-panel.dtbo", "any .dtb file in the stock folder"].filter(Boolean);
+  steps.push(`On the card's EFI drive, delete ${stale.join(", ")} if there.`);
+  if (changes.fdtfile) {
+    steps.push("Download fdtfile.txt and put it at the top of the card's EFI drive.");
+    buttons.push(["fdtfile.txt", changes.fdtfile]);
+  }
+  if (changes.overlay) {
+    steps.push("Download mipi-panel.dtbo and put it in the overlays folder on the EFI drive.");
+    buttons.push(["mipi-panel.dtbo", changes.overlay]);
+  }
+  if (changes.stock) steps.push(`Copy ${changes.stock.name} into the stock folder on the EFI drive.`);
+  if (steps.length === 1) steps.push("Nothing else to do: this handheld needs no settings. Put the card in and switch it on.");
+  $("manual-steps").replaceChildren(...steps.map((s) => Object.assign(document.createElement("li"), { textContent: s })));
+  $("manual-downloads").replaceChildren(...buttons.map(([name, contents]) => {
+    const button = Object.assign(document.createElement("button"), { textContent: "Download " + name });
+    button.addEventListener("click", () => download(name, contents));
+    return button;
+  }));
+}
+
+$("chip").textContent = page.chip;
+$("board-filter").placeholder = `Search, e.g. ${page.searchExample}`;
+$("boot-script").textContent = page.bootScript;
+if (page.panelHint) $("panel-hint").textContent = page.panelHint;
+$("board-filter").addEventListener("input", renderBoards);
+$("stock-button").addEventListener("click", () => $("stock-file").click());
+$("stock-file").addEventListener("change", (e) => e.target.files[0] && readStockDtb(e.target.files[0]));
+$("write-button").addEventListener("click", chooseCardAndWrite);
+renderBoards();
+</script>
+</body>
+</html>

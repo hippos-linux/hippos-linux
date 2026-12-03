@@ -1,0 +1,58 @@
+{
+  "page": {
+    "chip": "RK3566",
+    "bootScript": "boot.scr",
+    "searchExample": "RG353, X55, Pocket"
+  },
+  "autoDetected": [
+    "Anbernic RG353P",
+    "Anbernic RG353M",
+    "Anbernic RG353PS",
+    "Anbernic RG353V",
+    "Anbernic RG353VS",
+    "Anbernic RG503",
+    "Anbernic RG ARC-D",
+    "Anbernic RG ARC-S",
+    "Powkiddy RGB30",
+    "Powkiddy RK2023",
+    "Powkiddy RGB10 Max 3",
+    "Powkiddy RGB20 Pro"
+  ],
+  "boards": [
+    {
+      "id": "pocket1",
+      "name": "MiniLoong Pocket 1",
+      "fdtfile": "rk3566-miniloong.dtb"
+    },
+    {
+      "id": "x55",
+      "name": "Powkiddy X55",
+      "fdtfile": "rk3566-powkiddy-x55.dtb"
+    },
+    {
+      "id": "x35s",
+      "name": "Powkiddy X35S",
+      "fdtfile": "rk3566-powkiddy-x35s.dtb"
+    },
+    {
+      "id": "x35h",
+      "name": "Powkiddy X35H",
+      "fdtfile": "rk3566-powkiddy-x35h.dtb"
+    },
+    {
+      "id": "rgb20sx",
+      "name": "Powkiddy RGB20SX",
+      "fdtfile": "rk3566-powkiddy-rgb20sx.dtb"
+    },
+    {
+      "id": "rg-ds",
+      "name": "Anbernic RG DS",
+      "fdtfile": "rk3568-anbernic-rg-ds.dtb"
+    },
+    {
+      "id": "rg-ds-plus",
+      "name": "Anbernic RG DS Plus",
+      "fdtfile": "rk3568-anbernic-rg-ds-plus.dtb"
+    }
+  ]
+}

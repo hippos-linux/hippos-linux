@@ -1,0 +1,11 @@
+--- a/src/USB/driver_fw/drivers/aic_btusb/aic_btusb.c
++++ b/src/USB/driver_fw/drivers/aic_btusb/aic_btusb.c
+@@ -2844,7 +2844,7 @@
+ 
+ char aic_fw_path[FW_PATH_MAX];
+ #if (CONFIG_BLUEDROID == 0) || defined (CONFIG_PLATFORM_UBUNTU)
+-static const char* aic_default_fw_path = "/lib/firmware/aic8800_fw/USB/aic8800DC";
++static const char* aic_default_fw_path = "/lib/firmware/aic8800_fw/USB";
+ #else
+ static const char* aic_default_fw_path = "/vendor/etc/firmware";
+ #endif

@@ -41,6 +41,7 @@ RUN apt-get update \
         parted \
         python3 \
         python3-dev \
+        python3-libfdt \
         python3-pyelftools \
         python3-ruamel.yaml \
         python3-setuptools \
