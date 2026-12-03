@@ -2,8 +2,7 @@
 set -euo pipefail
 
 MARKER="/var/lib/hippos/userdata-grown"
-BTRFS_LABEL="HippOS"
-BTRFS_ROOT="/run/hippos-btrfs"
+BTRFS_ROOT="/run/hippos-data"
 
 log() {
     printf '[hippos-grow-userdata] %s\n' "$*"
@@ -14,9 +13,9 @@ if [[ -e "${MARKER}" ]]; then
     exit 0
 fi
 
-main_dev="$(blkid -L "${BTRFS_LABEL}" || true)"
+main_dev="$(findmnt -n --nofsroot -o SOURCE "${BTRFS_ROOT}" || true)"
 if [[ -z "${main_dev}" ]]; then
-    log "no ${BTRFS_LABEL} partition found"
+    log "${BTRFS_ROOT} is not mounted"
     exit 0
 fi
 

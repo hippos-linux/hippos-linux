@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+[[ $# -ge 1 ]] || { echo "usage: hippos-btrfs-each <command> [args...]" >&2; exit 2; }
+
+declare -A seen=()
+status=0
+for volume in /run/hippos-btrfs /run/hippos-data; do
+    uuid=$(findmnt -n -o UUID "$volume" 2>/dev/null) || continue
+    [[ -n "${seen[$uuid]:-}" ]] && continue
+    seen[$uuid]=1
+    echo "== $volume"
+    "$@" "$volume" || status=$?
+done
+exit "$status"

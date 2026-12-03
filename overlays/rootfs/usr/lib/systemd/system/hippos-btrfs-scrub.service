@@ -5,6 +5,6 @@ ConditionACPower=true
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/btrfs scrub start -B /run/hippos-btrfs
+ExecStart=/usr/lib/hippos/hippos-btrfs-each /usr/bin/btrfs scrub start -B
 Nice=19
 IOSchedulingClass=idle

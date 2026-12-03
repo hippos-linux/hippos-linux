@@ -54,13 +54,28 @@ mount_src_efi() {
     fi
 }
 
+in_use_disks() {
+    get_boot_disk
+    local target source
+    for target in /run/hippos-btrfs /run/hippos-data /userdata /boot/efi; do
+        source=$(findmnt -n --nofsroot -o SOURCE "$target" 2>/dev/null) || continue
+        [[ -b "$source" ]] && lsblk -ndo PKNAME "$source"
+    done
+}
+
+refuse_in_use_disk() {
+    local name="${1#/dev/}"
+    in_use_disks | grep -qx "$name" && die "$1 holds the running system or your data"
+    return 0
+}
+
 list_candidate_disks() {
-    local boot_disk
-    boot_disk=$(get_boot_disk)
+    local in_use
+    in_use=$(in_use_disks)
     lsblk -ndo NAME,SIZE,MODEL -e 11 | while read -r name size model; do
         local dev="/dev/$name"
         [[ "$(lsblk -ndo TYPE "$dev" 2>/dev/null)" == "disk" ]] || continue
-        [[ "$name" == "$boot_disk" ]] && continue
+        grep -qx "$name" <<< "$in_use" && continue
         [[ "$name" == zram* ]] && continue
         echo "$name $size $model"
     done
@@ -168,6 +183,161 @@ cmd_list_free_space() {
             printf "%d:%d %s free space\n", s, e, label
         }
     '
+}
+
+SYSTEM_DISK_MIN_GIB=6
+UBOOT_FIRST_SECTOR=64
+UBOOT_LAST_SECTOR=32767
+BOOT_SCRIPTS=(boot.scr boot.ini)
+RESCUE_SUFFIX=".sd-system"
+UPGRADE_LOCK="/run/lock/hippos-upgrade.lock"
+
+boot_script_on() {
+    local efi_mnt="$1" script
+    for script in "${BOOT_SCRIPTS[@]}"; do
+        [[ -f "$efi_mnt/$script" ]] && { echo "$script"; return 0; }
+    done
+    return 1
+}
+
+running_rootfs_subvol() {
+    local lower
+    lower=$(findmnt -n -o OPTIONS / | tr ',' '\n' | sed -n 's/^lowerdir=//p' | head -1)
+    basename "${lower:-@rootfs}"
+}
+
+cmd_list_system_targets() {
+    local boot_disk
+    boot_disk=$(get_boot_disk)
+    [[ "$(cat "/sys/block/$boot_disk/device/type" 2>/dev/null)" == "SD" ]] || return 0
+    [[ -n "$(boot_script_on /boot/efi)" ]] || return 0
+    lsblk -ndbo NAME,SIZE -e 11 | while read -r name size; do
+        [[ "$name" == "$boot_disk" ]] && continue
+        [[ "$(cat "/sys/block/$name/device/type" 2>/dev/null)" == "MMC" ]] || continue
+        (( size >= SYSTEM_DISK_MIN_GIB * 1024 * 1024 * 1024 )) || continue
+        echo "/dev/$name Internal storage ($(lsblk -ndo SIZE "/dev/$name" | tr -d ' '))"
+    done
+}
+
+make_work_dir() {
+    WORK_MNT=$(mktemp -d /tmp/hippos-install.XXXXXX)
+    trap _cleanup_work_dir EXIT
+}
+
+_cleanup_work_dir() {
+    set +eu
+    local entry
+    for entry in "$WORK_MNT"/*; do
+        if [[ -d "$entry" ]]; then
+            mountpoint -q "$entry" && umount "$entry"
+            rmdir "$entry"
+        else
+            rm -f "$entry"
+        fi
+    done
+    rmdir "$WORK_MNT"
+}
+
+install_system_only() {
+    local TGT_DISK="$1"
+    local SRC_DISK SRC_EFI SRC_MAIN
+    SRC_DISK="/dev/$(get_boot_disk)"
+    SRC_EFI=$(part_dev "$SRC_DISK" 1)
+    SRC_MAIN=$(part_dev "$SRC_DISK" 3)
+
+    exec 9>"$UPGRADE_LOCK"
+    flock -n 9 || die "an update is running; try again when it has finished"
+
+    cmd_list_system_targets | grep -q "^$TGT_DISK " \
+        || die "$TGT_DISK is not internal storage this system can move to"
+    refuse_in_use_disk "$TGT_DISK"
+    [[ -b "$SRC_EFI" && -b "$SRC_MAIN" ]] || die "source partitions not found on $SRC_DISK"
+    findmnt -n /run/hippos-data >/dev/null \
+        || die "this system's start-up files can't run from internal storage yet; update HippOS first"
+    [[ ! -e /run/hippos-update-pending && ! -e /boot/efi/hippos-tryboot.json ]] \
+        || die "an update is waiting for a restart; restart first"
+    [[ "$(dd if="$SRC_DISK" bs=512 skip="$UBOOT_FIRST_SECTOR" count=1 status=none | head -c 4)" == "RKNS" ]] \
+        || die "no boot loader found on $SRC_DISK"
+    local SUBVOL
+    SUBVOL=$(running_rootfs_subvol)
+    grep -qE "rootflags=subvol=${SUBVOL}( |$)" /boot/efi/current/boot.env \
+        || die "the running system ($SUBVOL) is not the one the SD card boots; restart and try again"
+
+    make_work_dir
+    local SRC_BTRFS="$WORK_MNT/src" TGT_BTRFS="$WORK_MNT/tgt"
+    local SRC_EFI_MNT="$WORK_MNT/src-efi" TGT_EFI_MNT="$WORK_MNT/tgt-efi"
+    mkdir -p "$SRC_BTRFS" "$TGT_BTRFS" "$SRC_EFI_MNT" "$TGT_EFI_MNT"
+
+    log "Unmounting $TGT_DISK..."
+    _unmount_disk "$TGT_DISK"
+
+    log "Partitioning $TGT_DISK..."
+    lsblk -nlpo PATH "$TGT_DISK" | grep -v "^$TGT_DISK$" | xargs -r wipefs -a
+    wipefs -a "$TGT_DISK"
+    parted -s "$TGT_DISK" mklabel gpt
+    parted -s "$TGT_DISK" mkpart EFI    fat32 16MiB "$((16 + EFI_SIZE_MB))MiB"
+    parted -s "$TGT_DISK" mkpart HippOS btrfs "$((16 + EFI_SIZE_MB))MiB" 100%
+    parted -s "$TGT_DISK" set 1 esp on
+    partprobe "$TGT_DISK" 2>/dev/null || true
+    udevadm settle 2>/dev/null || true
+
+    local TGT_EFI TGT_MAIN
+    TGT_EFI=$(part_dev "$TGT_DISK" 1)
+    TGT_MAIN=$(part_dev "$TGT_DISK" 2)
+    [[ -b "$TGT_EFI" && -b "$TGT_MAIN" ]] || die "target partitions not found after partitioning"
+
+    log "Writing the boot loader..."
+    dd if="$SRC_DISK" of="$TGT_DISK" bs=512 skip="$UBOOT_FIRST_SECTOR" seek="$UBOOT_FIRST_SECTOR" \
+        count=$(( UBOOT_LAST_SECTOR - UBOOT_FIRST_SECTOR + 1 )) conv=fsync status=none
+
+    log "Formatting..."
+    mkfs.vfat -F 32 -n EFI "$TGT_EFI"
+    mkfs.btrfs -f -L HippOS-System "$TGT_MAIN"
+
+    local SNAP="${SUBVOL}_move_$(date +%s)"
+    mount -t btrfs -o subvolid=5 "$SRC_MAIN" "$SRC_BTRFS"
+    mount -t btrfs -o compress=zstd:1 "$TGT_MAIN" "$TGT_BTRFS"
+    log "Copying the system ($SUBVOL)..."
+    btrfs subvolume snapshot -r "$SRC_BTRFS/$SUBVOL" "$SRC_BTRFS/$SNAP"
+    btrfs send "$SRC_BTRFS/$SNAP" 2>/dev/null | btrfs receive "$TGT_BTRFS" >/dev/null \
+        || { btrfs subvolume delete "$SRC_BTRFS/$SNAP"; die "copying the system failed"; }
+    btrfs subvolume snapshot "$TGT_BTRFS/$SNAP" "$TGT_BTRFS/@rootfs"
+    btrfs subvolume delete "$TGT_BTRFS/$SNAP"
+    btrfs subvolume delete "$SRC_BTRFS/$SNAP"
+
+    local SRC_EFI_PARTUUID TGT_EFI_PARTUUID SRC_MAIN_PARTUUID TGT_MAIN_PARTUUID
+    SRC_EFI_PARTUUID=$(blkid -s PARTUUID -o value "$SRC_EFI")
+    TGT_EFI_PARTUUID=$(blkid -s PARTUUID -o value "$TGT_EFI")
+    SRC_MAIN_PARTUUID=$(blkid -s PARTUUID -o value "$SRC_MAIN")
+    TGT_MAIN_PARTUUID=$(blkid -s PARTUUID -o value "$TGT_MAIN")
+
+    log "Updating /etc/fstab..."
+    local upper_fstab="/run/hippos-data/@overlay/upper/etc/fstab"
+    [[ -f "$upper_fstab" ]] && cp "$upper_fstab" "$TGT_BTRFS/@rootfs/etc/fstab"
+    sed -i "s/${SRC_EFI_PARTUUID}/${TGT_EFI_PARTUUID}/g" "$TGT_BTRFS/@rootfs/etc/fstab"
+
+    log "Copying the boot partition..."
+    mount_src_efi "$SRC_EFI" "$SRC_EFI_MNT"
+    mount -o remount,rw "$SRC_EFI_MNT"
+    mount "$TGT_EFI" "$TGT_EFI_MNT"
+    rsync -rlt --exclude=/try/ --exclude=/hippos-tryboot.json --exclude=/tryboot.used \
+        "$SRC_EFI_MNT/" "$TGT_EFI_MNT/"
+    local data_arg="hippos.data=PARTUUID=${SRC_MAIN_PARTUUID}"
+    sed -i -e "s/root=PARTUUID=${SRC_MAIN_PARTUUID}/root=PARTUUID=${TGT_MAIN_PARTUUID}/" \
+           -e "s/rootflags=subvol=[^ ]*/rootflags=subvol=@rootfs/" \
+           -e "s/^bootargs=/bootargs=${data_arg} /" "$TGT_EFI_MNT/current/boot.env"
+    sync
+
+    log "Turning off booting from the SD card..."
+    mkdir -p /etc/default/grub.d
+    printf 'GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX %s"\n' "$data_arg" > /etc/default/grub.d/hippos-data.cfg
+    [[ -f "$upper_fstab" ]] && rm -f "$upper_fstab"
+    local script
+    script=$(boot_script_on "$SRC_EFI_MNT")
+    mv "$SRC_EFI_MNT/$script" "$SRC_EFI_MNT/$script$RESCUE_SUFFIX"
+    sync
+
+    log "Done. Restart to run HippOS from $TGT_DISK; keep this SD card inserted."
 }
 
 _clone_btrfs_subvolumes() {
@@ -304,6 +474,7 @@ clone_disk() {
     [[ -b "$SRC_DISK" ]] || die "source disk not found: $SRC_DISK"
     [[ -b "$TGT_DISK" ]] || die "target disk not found: $TGT_DISK"
     [[ "$SRC_DISK" != "$TGT_DISK" ]] || die "source and target are the same disk"
+    refuse_in_use_disk "$TGT_DISK"
 
     local SRC_EFI SRC_TOOLS SRC_MAIN
     SRC_EFI=$(part_dev "$SRC_DISK" 1)
@@ -313,26 +484,13 @@ clone_disk() {
     [[ -b "$SRC_EFI"  ]] || die "source EFI partition not found: $SRC_EFI"
     [[ -b "$SRC_MAIN" ]] || die "source HippOS partition not found: $SRC_MAIN"
 
-    local TMP_MNT
-    TMP_MNT=$(mktemp -d /tmp/hippos-install.XXXXXX)
-
+    make_work_dir
+    local TMP_MNT="$WORK_MNT"
     local SRC_BTRFS="${TMP_MNT}/src"
     local TGT_BTRFS="${TMP_MNT}/tgt"
     local SRC_EFI_MNT="${TMP_MNT}/src-efi"
     local TGT_EFI_MNT="${TMP_MNT}/tgt-efi"
     mkdir -p "$SRC_BTRFS" "$TGT_BTRFS" "$SRC_EFI_MNT" "$TGT_EFI_MNT"
-
-    _cleanup() {
-        set +eu
-        umount "$SRC_BTRFS"            2>/dev/null; true
-        umount "$TGT_BTRFS"            2>/dev/null; true
-        umount "$SRC_EFI_MNT"          2>/dev/null; true
-        umount "$TGT_EFI_MNT"          2>/dev/null; true
-        umount "${TMP_MNT}/src-tools"  2>/dev/null; true
-        umount "${TMP_MNT}/tgt-tools"  2>/dev/null; true
-        rm -rf "$TMP_MNT"
-    }
-    trap _cleanup EXIT
 
     log "Unmounting any existing mounts on $TGT_DISK..."
     _unmount_disk "$TGT_DISK"
@@ -445,27 +603,17 @@ install_to_partition() {
     [[ -b "$SRC_EFI"  ]] || die "source EFI partition not found: $SRC_EFI"
     [[ -b "$SRC_MAIN" ]] || die "source HippOS partition not found: $SRC_MAIN"
 
-    local TMP_MNT
-    TMP_MNT=$(mktemp -d /tmp/hippos-install.XXXXXX)
-
+    make_work_dir
+    local TMP_MNT="$WORK_MNT"
     local SRC_BTRFS="${TMP_MNT}/src"
     local TGT_BTRFS="${TMP_MNT}/tgt"
     local SRC_EFI_MNT="${TMP_MNT}/src-efi"
     local TGT_EFI_MNT="${TMP_MNT}/tgt-efi"
     mkdir -p "$SRC_BTRFS" "$TGT_BTRFS" "$SRC_EFI_MNT" "$TGT_EFI_MNT"
 
-    _cleanup() {
-        set +eu
-        umount "$SRC_BTRFS"   2>/dev/null; true
-        umount "$TGT_BTRFS"   2>/dev/null; true
-        umount "$SRC_EFI_MNT" 2>/dev/null; true
-        umount "$TGT_EFI_MNT" 2>/dev/null; true
-        rm -rf "$TMP_MNT"
-    }
-    trap _cleanup EXIT
-
     local TGT_DISK
     TGT_DISK="/dev/$(lsblk -ndo PKNAME "$TGT_MAIN")"
+    refuse_in_use_disk "$TGT_DISK"
     log "Unmounting any existing mounts on $TGT_DISK..."
     _unmount_disk "$TGT_DISK"
 
@@ -544,6 +692,7 @@ install_in_free_space() {
 
     [[ -b "$DISK"    ]] || die "disk not found: $DISK"
     [[ -b "$EFI_PART" ]] || die "EFI partition not found: $EFI_PART"
+    refuse_in_use_disk "$DISK"
 
     local BEFORE
     BEFORE=$(lsblk -nlpo PATH "$DISK" 2>/dev/null | grep -v "^$DISK$" | sort)
@@ -607,6 +756,14 @@ case "$CMD" in
         [[ $# -ge 3 ]] || die "usage: hippos-install installToPartition <btrfs-partition> <efi-partition>"
         log "Installing HippOS → $2 (EFI: $3)"
         install_to_partition "$2" "$3"
+        ;;
+    listSystemTargets)
+        cmd_list_system_targets
+        ;;
+    installSystem)
+        [[ $# -ge 2 ]] || die "usage: hippos-install installSystem <internal-disk>"
+        log "Moving the system → $2 (user data stays on the SD card)"
+        install_system_only "$2"
         ;;
     installInFreeSpace)
         [[ $# -ge 5 ]] || die "usage: hippos-install installInFreeSpace <disk> <start_MiB> <end_MiB> <efi-partition>"

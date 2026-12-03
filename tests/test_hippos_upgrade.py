@@ -171,21 +171,58 @@ class UpdateSpaceShortfallTests(unittest.TestCase):
 
     def test_fits_with_room_for_archive_extraction_and_reserve(self):
         free = 8 * self.GB + hu.UPDATE_SPACE_RESERVE
-        self.assertEqual(hu.update_space_shortfall(free, self.PAYLOAD, False), 0)
+        self.assertEqual(hu.update_space_shortfall(free, self.PAYLOAD, True, 1.0), 0)
 
     def test_reports_missing_bytes_when_archive_must_still_be_downloaded(self):
         free = 7 * self.GB
         self.assertEqual(
-            hu.update_space_shortfall(free, self.PAYLOAD, False),
+            hu.update_space_shortfall(free, self.PAYLOAD, True, 1.0),
             1 * self.GB + hu.UPDATE_SPACE_RESERVE,
         )
 
-    def test_cached_archive_no_longer_needs_space(self):
+    def test_cached_or_elsewhere_archive_needs_no_space(self):
         free = 6 * self.GB + hu.UPDATE_SPACE_RESERVE
-        self.assertEqual(hu.update_space_shortfall(free, self.PAYLOAD, True), 0)
+        self.assertEqual(hu.update_space_shortfall(free, self.PAYLOAD, False, 1.0), 0)
+
+    def test_extracted_size_is_scaled_by_compression(self):
+        free = 3 * self.GB + hu.UPDATE_SPACE_RESERVE
+        self.assertEqual(hu.update_space_shortfall(free, self.PAYLOAD, False, 0.5), 0)
+        self.assertEqual(hu.update_space_shortfall(free - 1, self.PAYLOAD, False, 0.5), 1)
 
     def test_manifest_without_sizes_skips_the_check(self):
-        self.assertEqual(hu.update_space_shortfall(0, {"url": "x"}, False), 0)
+        self.assertEqual(hu.update_space_shortfall(0, {"url": "x"}, True, 1.0), 0)
+
+
+class BtrfsDeviceTests(unittest.TestCase):
+    def mounts(self, text):
+        return mock.patch("builtins.open", mock.mock_open(read_data=text))
+
+    def test_prefers_the_system_volume_the_initramfs_mounted(self):
+        text = ("/dev/mmcblk1p3 /userdata btrfs rw 0 0\n"
+                "/dev/mmcblk0p2 /run/hippos-btrfs btrfs rw 0 0\n")
+        with self.mounts(text):
+            self.assertEqual(hu.btrfs_device(), "/dev/mmcblk0p2")
+
+    def test_build_chroot_without_initramfs_mounts_uses_first_btrfs(self):
+        with self.mounts("tmpfs /tmp tmpfs rw 0 0\n/dev/loop0p3 /mnt/root btrfs rw 0 0\n"):
+            self.assertEqual(hu.btrfs_device(), "/dev/loop0p3")
+
+
+class CompressionRatioTests(unittest.TestCase):
+    COMPSIZE = ("Processed 120000 files, 90000 regular extents (90000 refs), 30000 inline.\n"
+                "Type       Perc     Disk Usage   Uncompressed Referenced\n"
+                "TOTAL       57%     2759000000   4831000000   4831000000\n"
+                "none       100%     1000000000   1000000000   1000000000\n")
+
+    def test_ratio_is_disk_usage_over_uncompressed(self):
+        self.assertAlmostEqual(hu.parse_compression_ratio(self.COMPSIZE), 2759 / 4831)
+
+    def test_unreadable_output_assumes_no_compression(self):
+        self.assertEqual(hu.parse_compression_ratio(""), 1.0)
+
+    def test_missing_compsize_assumes_no_compression(self):
+        with mock.patch.object(hu.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertEqual(hu.deployment_compression_ratio("/x"), 1.0)
 
 
 class UnallocatedRoomTests(unittest.TestCase):
@@ -208,16 +245,24 @@ class UnallocatedRoomTests(unittest.TestCase):
             self.assertTrue(hu.make_unallocated_room(1 * self.GB))
         self.assertEqual([c.args[0][3] for c in run.call_args_list], ["-dusage=0", "-dusage=10"])
 
+    def test_system_only_volume_can_be_compacted_completely(self):
+        free = iter([0, 0, 0, 0, 0, 2 * self.GB])
+        with mock.patch.object(hu, "unallocated_bytes", side_effect=lambda: next(free)), \
+             mock.patch.object(hu.subprocess, "run") as run, mock.patch.object(hu, "log"):
+            self.assertTrue(hu.make_unallocated_room(1 * self.GB, hu.SYSTEM_VOLUME_BALANCE_STEPS))
+        self.assertEqual([c.args[0][3] for c in run.call_args_list],
+                         ["-dusage=0", "-dusage=10", "-dusage=25", "-dusage=50", "-dusage=75"])
+
     def test_reports_failure_when_balancing_frees_too_little(self):
         with mock.patch.object(hu, "unallocated_bytes", return_value=0), \
              mock.patch.object(hu.subprocess, "run"), mock.patch.object(hu, "log"):
             self.assertFalse(hu.make_unallocated_room(1 * self.GB))
 
     def test_room_covers_new_data_chunks_and_their_metadata(self):
-        self.assertEqual(hu.unallocated_room_needed({"installed_size": 16 * self.GB}), 17 * self.GB)
+        self.assertEqual(hu.unallocated_room_needed({"installed_size": 16 * self.GB}, 1.0), 17 * self.GB)
 
     def test_manifest_without_installed_size_needs_no_room(self):
-        self.assertEqual(hu.unallocated_room_needed({"url": "x"}), 0)
+        self.assertEqual(hu.unallocated_room_needed({"url": "x"}, 1.0), 0)
 
 
 

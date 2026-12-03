@@ -65,6 +65,7 @@ gnupg
 
 # Storage
 btrfs-progs
+btrfs-compsize
 cloud-guest-utils
 e2fsprogs
 exfatprogs

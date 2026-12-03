@@ -4,6 +4,6 @@ ConditionPathIsMountPoint=/run/hippos-btrfs
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/btrfs balance start -dusage=10 /run/hippos-btrfs
+ExecStart=/usr/lib/hippos/hippos-btrfs-each /usr/bin/btrfs balance start -dusage=10
 Nice=19
 IOSchedulingClass=idle

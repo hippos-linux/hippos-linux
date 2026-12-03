@@ -8,6 +8,7 @@ case "$1" in prereqs) prereqs; exit 0;; esac
 kmsg() { echo "hippos-overlay: $*" > /dev/kmsg 2>/dev/null || true; }
 
 BTRFS_MNT="/run/hippos-btrfs"
+DATA_MNT="/run/hippos-data"
 
 kmsg "starting (rootmnt=${rootmnt})"
 
@@ -15,20 +16,59 @@ modprobe overlay 2>/dev/null || true
 
 udevadm settle --timeout=5 2>/dev/null || true
 
-MAIN_DEV="$(blkid -L HippOS 2>/dev/null)"
+MAIN_DEV="$(resolve_device "${ROOT}" 2>/dev/null)"
+[ -b "${MAIN_DEV}" ] || MAIN_DEV="$(blkid -L HippOS 2>/dev/null)"
 if [ -z "${MAIN_DEV}" ]; then
     kmsg "HippOS partition not found — booting without overlay"
     exit 0
 fi
 kmsg "main device: ${MAIN_DEV}"
 
-mkdir -p "${BTRFS_MNT}"
+DATA_SPEC=""
+for _param in $(cat /proc/cmdline); do
+    case "$_param" in
+        hippos.data=*) DATA_SPEC="${_param#hippos.data=}" ;;
+    esac
+done
+
+DATA_DEV="${MAIN_DEV}"
+if [ -n "${DATA_SPEC}" ]; then
+    DATA_DEV="$(resolve_device "${DATA_SPEC}" 2>/dev/null)"
+    if [ ! -b "${DATA_DEV}" ]; then
+        kmsg "data partition ${DATA_SPEC} not found — waiting for the SD card"
+        echo "HippOS: insert the SD card that holds your HippOS data to continue booting." > /dev/console
+        plymouth display-message --text="Insert the SD card that holds your HippOS data" 2>/dev/null || true
+        until [ -b "${DATA_DEV}" ]; do
+            sleep 1
+            udevadm settle --timeout=2 2>/dev/null || true
+            DATA_DEV="$(resolve_device "${DATA_SPEC}" 2>/dev/null)"
+        done
+        plymouth display-message --text="" 2>/dev/null || true
+    fi
+fi
+kmsg "data device: ${DATA_DEV}"
+
+mkdir -p "${BTRFS_MNT}" "${DATA_MNT}"
 if ! mount -t btrfs -o subvolid=5,noatime "${MAIN_DEV}" "${BTRFS_MNT}"; then
     kmsg "failed to mount HippOS btrfs top-level — booting without overlay"
     exit 0
 fi
 mount -o remount,compress=zstd:1 "${BTRFS_MNT}" || kmsg "could not turn on btrfs compression"
 kmsg "HippOS btrfs top-level mounted at ${BTRFS_MNT}"
+
+data_failed() {
+    kmsg "$1"
+    echo "HippOS: $1. Check the SD card that holds your HippOS data." > /dev/console
+    panic "HippOS data card unusable: $1"
+}
+
+if [ -z "${DATA_SPEC}" ]; then
+    mount --bind "${BTRFS_MNT}" "${DATA_MNT}"
+elif ! mount -t btrfs -o subvolid=5,noatime,compress=zstd:1 "${DATA_DEV}" "${DATA_MNT}"; then
+    data_failed "could not mount the data partition ${DATA_DEV}"
+elif [ ! -d "${DATA_MNT}/@overlay" ] || [ ! -d "${DATA_MNT}/@userdata" ]; then
+    data_failed "${DATA_DEV} has no @overlay or @userdata"
+fi
 
 ROOT_SUBVOL="@rootfs"
 for _param in $(cat /proc/cmdline); do
@@ -41,14 +81,14 @@ for _param in $(cat /proc/cmdline); do
 done
 kmsg "rootfs subvol: ${ROOT_SUBVOL}"
 
-if [ ! -d "${BTRFS_MNT}/${ROOT_SUBVOL}" ] || [ ! -d "${BTRFS_MNT}/@overlay" ]; then
+if [ ! -d "${BTRFS_MNT}/${ROOT_SUBVOL}" ] || [ ! -d "${DATA_MNT}/@overlay" ]; then
     kmsg "required subvolumes missing — booting without overlay"
-    umount "${BTRFS_MNT}"
+    umount "${DATA_MNT}" "${BTRFS_MNT}"
     exit 0
 fi
 
-UPPER="${BTRFS_MNT}/@overlay/upper"
-WORK="${BTRFS_MNT}/@overlay/work"
+UPPER="${DATA_MNT}/@overlay/upper"
+WORK="${DATA_MNT}/@overlay/work"
 mkdir -p "${UPPER}" "${WORK}"
 
 chown 0:0 "${UPPER}"
@@ -159,8 +199,8 @@ move_shadowing_files() {
              [ "$(readlink "${_entry}")" = "$(readlink "${LOWER}${_rel}")" ]; then
             rm -f "${_entry}"
         elif [ -e "${LOWER}${_rel}" ] || [ -L "${LOWER}${_rel}" ]; then
-            mkdir -p "${BTRFS_MNT}/@userdata/${_backup}${_rel%/*}"
-            mv -f "${_entry}" "${BTRFS_MNT}/@userdata/${_backup}${_rel}" && kmsg "${_rel} moved to /userdata/${_backup}"
+            mkdir -p "${DATA_MNT}/@userdata/${_backup}${_rel%/*}"
+            mv -f "${_entry}" "${DATA_MNT}/@userdata/${_backup}${_rel}" && kmsg "${_rel} moved to /userdata/${_backup}"
         fi
     done
     find "${UPPER}/usr" -depth -mindepth 1 -type d ! -path "${UPPER}/usr/local" ! -path "${UPPER}/usr/local/*" \
@@ -169,7 +209,7 @@ move_shadowing_files() {
 }
 
 LOWER="${BTRFS_MNT}/${ROOT_SUBVOL}"
-DEPLOYMENT_MARKER="${BTRFS_MNT}/@overlay/deployment"
+DEPLOYMENT_MARKER="${DATA_MNT}/@overlay/deployment"
 DEPLOYMENT="$(sed -n 's/^BUILD_ID=//p' "${LOWER}/etc/hippos-version" 2>/dev/null)"
 UPPER_STATUS="${UPPER}/var/lib/dpkg/status"
 STALE=""
@@ -186,7 +226,7 @@ if [ -n "${STALE}" ]; then
         cp "${UPPER}/var/lib/apt/extended_states" "${UPPER}/var/lib/hippos/pre-update-apt-extended-states"
     remove_package_files
     move_shadowing_files
-    if [ -d "${BTRFS_MNT}/@userdata/system/backups/overlay-${DEPLOYMENT}" ]; then
+    if [ -d "${DATA_MNT}/@userdata/system/backups/overlay-${DEPLOYMENT}" ]; then
         mkdir -p "${UPPER}/var/lib/hippos"
         printf '%s\n' "${DEPLOYMENT}" > "${UPPER}/var/lib/hippos/overlay-backup-pending"
         kmsg "overlay backup pending notification written for ${DEPLOYMENT}"
@@ -202,13 +242,14 @@ echo "${DEPLOYMENT}" > "${DEPLOYMENT_MARKER}"
 OVERLAY_OPTS="lowerdir=${BTRFS_MNT}/${ROOT_SUBVOL},upperdir=${UPPER},workdir=${WORK}"
 if ! mount -t overlay -o "${OVERLAY_OPTS}" overlay "${rootmnt}"; then
     kmsg "overlay mount failed"
-    umount "${BTRFS_MNT}"
+    umount "${DATA_MNT}" "${BTRFS_MNT}"
     exit 0
 fi
 kmsg "overlay mounted at ${rootmnt}"
 
 mkdir -p "${rootmnt}/userdata"
-if ! mount -t btrfs -o subvol=@userdata,noatime "${MAIN_DEV}" "${rootmnt}/userdata"; then
+if ! mount -t btrfs -o subvol=@userdata,noatime "${DATA_DEV}" "${rootmnt}/userdata"; then
+    [ -n "${DATA_SPEC}" ] && data_failed "could not mount @userdata from ${DATA_DEV}"
     kmsg "userdata mount failed — systemd will mount it from fstab"
 fi
 

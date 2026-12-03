@@ -32,11 +32,13 @@ SYSCONF           = "/userdata/system/hippos.conf"
 CACHE_DIR         = "/userdata/system/cache/update"
 BTRFS_MNT         = "/tmp/hippos-btrfs-update"
 BARE_ROOTFS       = "@rootfs"
-OVERLAY_UPPER     = "@overlay/upper"
+OVERLAY_UPPER     = "/run/hippos-data/@overlay/upper"
+SYSTEM_BTRFS      = "/run/hippos-btrfs"
 USER_APT_SOURCES  = ("etc/apt", "usr/share/keyrings")
 STAGING_ROOTFS    = "@rootfs.new"
 UPDATE_PENDING    = "/run/hippos-update-pending"
 NOTIFIED_UPDATES  = "/var/lib/hippos/update-notified"
+KERNEL_VARIANT_STATE = "/var/lib/hippos/kernel-variant"
 UPGRADE_COMMAND   = "/usr/lib/hippos/hippos-upgrade"
 NOTIFYING_CMDS    = {"apply", "notify-available", "update-emulator", "update-frontend", "update-kernel", "apply-patches"}
 LOCK_FILE         = "/run/lock/hippos-upgrade.lock"
@@ -191,10 +193,12 @@ def ver_tuple(v):
     return tuple(int(x) for x in parts) + (pre_num,)
 
 def btrfs_device():
-    for line in open("/proc/mounts"):
-        parts = line.split()
-        if len(parts) >= 3 and parts[2] == "btrfs":
-            return parts[0]
+    btrfs_mounts = [line.split()[:2] for line in open("/proc/mounts") if line.split()[2:3] == ["btrfs"]]
+    system = [device for device, target in btrfs_mounts if target == SYSTEM_BTRFS]
+    if system:
+        return system[0]
+    if btrfs_mounts:
+        return btrfs_mounts[0][0]
     die("Cannot find btrfs root device")
 
 def mount_toplevel():
@@ -1048,21 +1052,43 @@ def plan_apply(running: str, cur_version: str, existing_deployments: list) -> Ap
 
 UPDATE_SPACE_RESERVE = 512 * 1024 * 1024
 
-def update_space_shortfall(free_bytes, payload, archive_cached):
+def update_space_shortfall(free_bytes, payload, download_needed, compression_ratio):
     installed = payload.get("installed_size")
     if installed is None:
         return 0
-    needed = installed + UPDATE_SPACE_RESERVE
-    if not archive_cached:
+    needed = int(installed * compression_ratio) + UPDATE_SPACE_RESERVE
+    if download_needed:
         needed += payload.get("size", 0)
     return max(0, needed - free_bytes)
 
+def parse_compression_ratio(compsize_text):
+    match = re.search(r"^TOTAL\s+\d+%\s+(\d+)\s+(\d+)", compsize_text, re.M)
+    if not match or not int(match.group(2)):
+        return 1.0
+    return min(1.0, int(match.group(1)) / int(match.group(2)))
+
+def deployment_compression_ratio(subvol_path):
+    try:
+        result = subprocess.run(["compsize", "-b", subvol_path], capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return 1.0
+    return parse_compression_ratio(result.stdout)
+
+def filesystem_uuid(path):
+    return subprocess.run(
+        ["findmnt", "-n", "-o", "UUID", "--target", path], capture_output=True, text=True, check=False,
+    ).stdout.strip()
+
+def userdata_on_system_volume():
+    return filesystem_uuid("/userdata") == filesystem_uuid(BTRFS_MNT)
+
 METADATA_ROOM_DIVISOR = 16
 BALANCE_DATA_USAGE_STEPS = (0, 10, 25, 50)
+SYSTEM_VOLUME_BALANCE_STEPS = BALANCE_DATA_USAGE_STEPS + (75, 100)
 
-def unallocated_room_needed(payload):
-    installed = payload.get("installed_size", 0)
-    return installed + installed // METADATA_ROOM_DIVISOR
+def unallocated_room_needed(payload, compression_ratio):
+    on_disk = int(payload.get("installed_size", 0) * compression_ratio)
+    return on_disk + on_disk // METADATA_ROOM_DIVISOR
 
 def parse_unallocated_bytes(usage_text):
     return int(re.search(r"Device unallocated:\s+(\d+)", usage_text).group(1))
@@ -1074,8 +1100,8 @@ def unallocated_bytes():
     ).stdout
     return parse_unallocated_bytes(usage)
 
-def make_unallocated_room(needed):
-    for usage in BALANCE_DATA_USAGE_STEPS:
+def make_unallocated_room(needed, steps=BALANCE_DATA_USAGE_STEPS):
+    for usage in steps:
         if unallocated_bytes() >= needed:
             return True
         log(f"Compacting data chunks under {usage}% full to make room for the new system...")
@@ -1103,7 +1129,7 @@ def prune_overlay_backups(keep_build_id):
             shutil.rmtree(path)
 
 def borrow_upper_files(staging_path, rel_dir):
-    upper_dir = os.path.join(BTRFS_MNT, OVERLAY_UPPER, rel_dir)
+    upper_dir = os.path.join(OVERLAY_UPPER, rel_dir)
     borrowed = []
     for dirpath, _, filenames in os.walk(upper_dir):
         for name in filenames:
@@ -1203,23 +1229,31 @@ def cmd_apply():
             write_boot_config(running, [running], uuid, partuuid)
             log("Boot configuration updated after pruning")
 
+        shared_volume = userdata_on_system_volume()
+        download_needed = shared_volume and not os.path.exists(archive)
+        compression_ratio = deployment_compression_ratio(os.path.join(BTRFS_MNT, running))
         shortfall = update_space_shortfall(
-            shutil.disk_usage(BTRFS_MNT).free, payload, os.path.exists(archive),
+            shutil.disk_usage(BTRFS_MNT).free, payload, download_needed, compression_ratio,
         )
         if shortfall and stale:
             log("Waiting for the pruned deployments' space to be freed...")
             subprocess.run(["btrfs", "subvolume", "sync", BTRFS_MNT], check=False)
             shortfall = update_space_shortfall(
-                shutil.disk_usage(BTRFS_MNT).free, payload, os.path.exists(archive),
+                shutil.disk_usage(BTRFS_MNT).free, payload, download_needed, compression_ratio,
             )
         if shortfall:
             shortfall_mb = (shortfall + 1024 * 1024 - 1) // (1024 * 1024)
-            die(f"Not enough free space for this update — free at least "
-                f"{shortfall_mb} MB under /userdata (e.g. ROMs or media) and retry")
+            if shared_volume:
+                die(f"Not enough free space for this update — free at least "
+                    f"{shortfall_mb} MB under /userdata (e.g. ROMs or media) and retry")
+            die(f"Not enough free space on the internal storage for this update ({shortfall_mb} MB short)")
 
-        if not make_unallocated_room(unallocated_room_needed(payload)):
-            die("The drive has free space, but too little of it is unclaimed for the new "
-                "system's file records — free a few GB under /userdata (e.g. ROMs or media) and retry")
+        balance_steps = BALANCE_DATA_USAGE_STEPS if shared_volume else SYSTEM_VOLUME_BALANCE_STEPS
+        if not make_unallocated_room(unallocated_room_needed(payload, compression_ratio), balance_steps):
+            if shared_volume:
+                die("The drive has free space, but too little of it is unclaimed for the new "
+                    "system's file records — free a few GB under /userdata (e.g. ROMs or media) and retry")
+            die("The internal storage has too little unclaimed space for the new system")
 
         notifier.begin(f"Downloading HippOS {remote}", "You can keep using the desktop.")
         fetch_archive(url, archive, sha256)
@@ -1658,6 +1692,9 @@ def cmd_update_grub():
         running = current_subvol()
         deployments = list_deployments()
         write_boot_config(running, deployments, uuid, partuuid)
+        os.makedirs(os.path.dirname(KERNEL_VARIANT_STATE), exist_ok=True)
+        with open(KERNEL_VARIANT_STATE, "w") as f:
+            f.write(default_kernel_variant() + "\n")
         log(f"Boot configuration rewritten — default: {running}")
     finally:
         umount_toplevel()

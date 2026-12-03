@@ -496,16 +496,16 @@ capture "btrfs-filesystems.txt" \
     btrfs filesystem show
 
 capture "btrfs-usage.txt" \
-    btrfs filesystem usage /userdata
+    /usr/lib/hippos/hippos-btrfs-each btrfs filesystem usage
 
 capture "btrfs-device-stats.txt" \
-    btrfs device stats /userdata
+    /usr/lib/hippos/hippos-btrfs-each btrfs device stats
 
 capture "btrfs-scrub-status.txt" \
-    btrfs scrub status /userdata
+    /usr/lib/hippos/hippos-btrfs-each btrfs scrub status
 
 capture "btrfs-subvolumes.txt" \
-    btrfs subvolume list /userdata
+    /usr/lib/hippos/hippos-btrfs-each btrfs subvolume list
 
 capture_shell "btrfs-userdata-properties.txt" \
     'btrfs subvolume show /userdata 2>&1 || true;
