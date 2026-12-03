@@ -79,6 +79,18 @@ def write_shadps4_config(ctx: LaunchContext) -> None:
     SHADPS4_ROM_DIR.mkdir(parents=True, exist_ok=True)
     config_path.write_text(json.dumps(config, indent=4) + '\n', encoding='utf-8')
 
+SHADPS4_ADDON_SUFFIXES = ('-update', '-patch', '-mods', '-dlc')
+
+
+def _game_eboot(game_dir: Path) -> Optional[Path]:
+    if (game_dir / 'eboot.bin').exists():
+        return game_dir / 'eboot.bin'
+    for sub in sorted(game_dir.iterdir()):
+        if sub.is_dir() and not sub.name.lower().endswith(SHADPS4_ADDON_SUFFIXES) and (sub / 'eboot.bin').exists():
+            return sub / 'eboot.bin'
+    return None
+
+
 def launch_shadps4(ctx: LaunchContext) -> int:
     bin_path = _require_emulator_bin('shadps4')
 
@@ -93,8 +105,8 @@ def launch_shadps4(ctx: LaunchContext) -> int:
         launch_target = None
     elif ctx.rom.suffix.lower() == '.ps4' and (ctx.rom.parent / 'eboot.bin').exists():
         launch_target = ctx.rom.parent / 'eboot.bin'
-    elif ctx.rom.is_dir() and (ctx.rom / 'eboot.bin').exists():
-        launch_target = ctx.rom / 'eboot.bin'
+    elif ctx.rom.is_dir():
+        launch_target = _game_eboot(ctx.rom) or ctx.rom
     else:
         launch_target = ctx.rom
 

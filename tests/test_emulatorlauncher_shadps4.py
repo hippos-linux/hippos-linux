@@ -67,5 +67,29 @@ class ShadPS4ConfigTests(unittest.TestCase):
         self.assertTrue(self.config('user')['GPU']['full_screen'])
 
 
+
+class ShadPS4GameEbootTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.game = Path(tmp.name) / 'Game.ps4'
+
+    def add_eboot(self, folder):
+        (self.game / folder).mkdir(parents=True)
+        (self.game / folder / 'eboot.bin').touch()
+
+    def test_eboot_in_the_game_folder(self):
+        self.add_eboot('')
+        self.assertEqual(shad._game_eboot(self.game), self.game / 'eboot.bin')
+
+    def test_eboot_in_a_title_id_subfolder_skips_update_and_dlc(self):
+        for folder in ('CUSA00001-UPDATE', 'CUSA00001-dlc', 'CUSA00001-mods', 'CUSA00001-patch', 'CUSA00001'):
+            self.add_eboot(folder)
+        self.assertEqual(shad._game_eboot(self.game), self.game / 'CUSA00001' / 'eboot.bin')
+
+    def test_no_eboot(self):
+        self.game.mkdir()
+        self.assertIsNone(shad._game_eboot(self.game))
+
 if __name__ == '__main__':
     unittest.main()
