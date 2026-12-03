@@ -7,6 +7,7 @@ export PIPEWIRE_RUNTIME_DIR="${XDG_RUNTIME_DIR}"
 DEVICE=$(hippos-settings get audio.device 2>/dev/null || true)
 VOLUME=$(hippos-settings get audio.volume 2>/dev/null || true)
 SAVED_SINK_ATTEMPTS=5
+DRM_SYSFS="${DRM_SYSFS:-/sys/class/drm}"
 
 for _ in $(seq 1 10); do
     pactl info >/dev/null 2>&1 && break
@@ -18,12 +19,13 @@ _hdmi_sink() {
 }
 
 _hdmi_monitor_present() {
-    grep -qsE '^monitor_present[[:space:]]+1' /proc/asound/card*/eld#*
+    grep -qsE '^monitor_present[[:space:]]+1' /proc/asound/card*/eld#* \
+        || grep -qsx connected "$DRM_SYSFS"/card*-HDMI-A-*/status "$DRM_SYSFS"/card*-DP-*/status
 }
 
 _wait_hdmi_sink() {
-    local sink attempt attempts=1
-    _hdmi_monitor_present && attempts=15
+    local sink attempt attempts=15
+    _hdmi_monitor_present || return 0
     for attempt in $(seq 1 "$attempts"); do
         sink="$(_hdmi_sink)"
         [[ -n "$sink" ]] && echo "$sink" && return

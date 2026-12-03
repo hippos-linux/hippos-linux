@@ -128,9 +128,9 @@ class RingLeds(Led):
 
 
 class AddressableLeds(Led):
-    def __init__(self) -> None:
-        self.channels = [sorted(glob.glob(f'/sys/class/leds/[lr]:{c}[0-9]*')) for c in 'rgb']
-        self.max = int(_read(f'{self.channels[0][0]}/max_brightness'))
+    def __init__(self, channels: list[list[str]]) -> None:
+        self.channels = channels
+        self.max = int(_read(f'{channels[0][0]}/max_brightness'))
 
     def write(self, rgb, brightness):
         for paths, value in zip(self.channels, rgb):
@@ -259,6 +259,13 @@ def _h700_led_serial() -> str | None:
     return None
 
 
+def _awinic_channels() -> list[list[str]]:
+    green, red, blue = [], [], []
+    for path in glob.glob('/sys/class/leds/awinic[0-9]*'):
+        (green, red, blue)[(int(path.rpartition('awinic')[2]) - 1) % 3].append(path)
+    return [red, green, blue]
+
+
 def find_led() -> tuple[str, Led] | None:
     if glob.glob('/sys/class/leds/*::joystick-left'):
         return 'rg_vita_pro', VitaProLeds()
@@ -280,7 +287,9 @@ def find_led() -> tuple[str, Led] | None:
     if os.path.exists(R36UltraLeds.PATH):
         return 'r36ultra', R36UltraLeds()
     if glob.glob('/sys/class/leds/[lr]:b[0-9]*'):
-        return 'addressable', AddressableLeds()
+        return 'addressable', AddressableLeds([sorted(glob.glob(f'/sys/class/leds/[lr]:{c}[0-9]*')) for c in 'rgb'])
+    if all(awinic := _awinic_channels()):
+        return 'awinic', AddressableLeds(awinic)
     if os.path.exists(f'{RG55G1Leds.BASE}/led_switch'):
         return 'rg55g1', RG55G1Leds()
     return None

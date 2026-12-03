@@ -1,0 +1,59 @@
+diff --git a/drivers/power/pmic/rk8xx.c b/drivers/power/pmic/rk8xx.c
+index 1180522c..b15eb585 100644
+--- a/drivers/power/pmic/rk8xx.c
++++ b/drivers/power/pmic/rk8xx.c
+@@ -241,6 +241,44 @@ static int rk8xx_bind(struct udevice *dev)
+ }
+ #endif
+ 
++#define RK817_REG_CHRG_OUT		0xe4
++#define RK817_REG_CHRG_IN		0xe5
++
++#define RK817_CHG_CUR_MASK		0x07
++#define RK817_CHG_CUR_1_5A		0x01
++#define RK817_CHG_VOL_MASK		0x70
++#define RK817_CHG_VOL_4V2		0x20
++
++#define RK817_USB_ILIM_MASK		0x0f
++#define RK817_USB_ILIM_1_5A		0x0b
++#define RK817_USB_VLIM_MASK		0xf0
++#define RK817_USB_VLIM_4V5		0xd0
++
++static void rk817_apply_charger_defaults(struct udevice *dev)
++{
++	int ret;
++
++	ret = pmic_clrsetbits(dev, RK817_REG_CHRG_IN, RK817_USB_ILIM_MASK,
++			      RK817_USB_ILIM_1_5A);
++	if (ret)
++		debug("%s: CHRG_IN ilim clrset failed ret=%d\n", __func__, ret);
++
++	ret = pmic_clrsetbits(dev, RK817_REG_CHRG_IN, RK817_USB_VLIM_MASK,
++			      RK817_USB_VLIM_4V5);
++	if (ret)
++		debug("%s: CHRG_IN vlim clrset failed ret=%d\n", __func__, ret);
++
++	ret = pmic_clrsetbits(dev, RK817_REG_CHRG_OUT, RK817_CHG_CUR_MASK,
++			      RK817_CHG_CUR_1_5A);
++	if (ret)
++		debug("%s: CHRG_OUT ichg clrset failed ret=%d\n", __func__, ret);
++
++	ret = pmic_clrsetbits(dev, RK817_REG_CHRG_OUT, RK817_CHG_VOL_MASK,
++			      RK817_CHG_VOL_4V2);
++	if (ret)
++		debug("%s: CHRG_OUT vchg clrset failed ret=%d\n", __func__, ret);
++}
++
+ static int rk8xx_probe(struct udevice *dev)
+ {
+ 	struct rk8xx_priv *priv = dev_get_priv(dev);
+@@ -336,6 +374,9 @@ static int rk8xx_probe(struct udevice *dev)
+ 		      pmic_reg_read(dev, init_data[i].reg));
+ 	}
+ 
++	if (priv->variant == RK817_ID)
++		rk817_apply_charger_defaults(dev);
++
+ 	if (!IS_ENABLED(CONFIG_XPL_BUILD)) {
+ 		printf("PMIC:  RK%x ", show_variant);
+ 		if (on_source && off_source)

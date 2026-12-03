@@ -45,6 +45,9 @@ log "Building U-Boot ${UBOOT_REF}"
 rm -rf "${SRC}"
 mkdir -p "${SRC}"
 tar -C "${SRC}" --strip-components=1 -xzf "${BUILD}/u-boot.tar.gz"
+for p in "${PKG_DIR}"/patches/*.patch; do
+    patch -d "${SRC}" -p1 --silent < "${p}"
+done
 cat "${SRC}/configs/${UBOOT_DEFCONFIG}" "${PKG_DIR}/rk3566.config" > "${SRC}/configs/hippos_rk3566_defconfig"
 "${UBOOT_MAKE[@]}" -C "${SRC}" hippos_rk3566_defconfig
 "${UBOOT_MAKE[@]}" -C "${SRC}" -j"$(nproc)" \

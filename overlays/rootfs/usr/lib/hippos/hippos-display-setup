@@ -149,17 +149,19 @@ case "$ROTATION" in
 esac
 
 while IFS= read -r dev; do
-    if xinput list-props "$dev" 2>/dev/null | grep -q "Coordinate Transformation Matrix"; then
-        target="$OUTPUT"
-        if [[ -n "$INTERNAL_PANEL" ]] && xinput list --long "$dev" 2>/dev/null | grep -q "Touch mode: direct"; then
-            target="$INTERNAL_PANEL"
-        fi
-        xinput --map-to-output "$dev" "$target" 2>/dev/null \
-            && echo "[hippos-display-setup] mapped $dev → $target" || true
-        if [[ -n "$TOUCH_MATRIX" && "$target" == "$OUTPUT" ]]; then
-            xinput set-prop "$dev" "Coordinate Transformation Matrix" $TOUCH_MATRIX 2>/dev/null \
-                && echo "[hippos-display-setup] touchscreen transform $ROTATION: $dev" || true
-        fi
+    dev_info=$(xinput list --long "$dev" 2>/dev/null)
+    grep -q "Mode: absolute" <<< "$dev_info" || continue
+    target="$OUTPUT"
+    direct_touch=0
+    if grep -q "Touch mode: direct" <<< "$dev_info"; then
+        direct_touch=1
+        [[ -n "$INTERNAL_PANEL" ]] && target="$INTERNAL_PANEL"
+    fi
+    xinput --map-to-output "$dev" "$target" 2>/dev/null \
+        && echo "[hippos-display-setup] mapped $dev → $target" || true
+    if [[ -n "$TOUCH_MATRIX" && "$target" == "$OUTPUT" && $direct_touch == 1 ]]; then
+        xinput set-prop "$dev" "Coordinate Transformation Matrix" $TOUCH_MATRIX 2>/dev/null \
+            && echo "[hippos-display-setup] touchscreen transform $ROTATION: $dev" || true
     fi
 done < <(xinput list --short 2>/dev/null | awk -F'\t' '/slave +pointer/ {sub(/^id=/, "", $2); print $2}')
 

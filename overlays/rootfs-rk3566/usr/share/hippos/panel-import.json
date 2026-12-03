@@ -1,0 +1,6 @@
+{
+  "wired_bases": [
+    "rk3566-miniloong.dtb"
+  ],
+  "handhelds": {}
+}

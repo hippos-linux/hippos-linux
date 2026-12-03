@@ -43,7 +43,7 @@ def edid_prop(edid: str) -> str:
 
 def run_setup(xrandr_query: str, *, lid_closed: bool, prop: str = '', panel_edid: str = '',
               settings: dict[str, str] | None = None, extra_edids: tuple[str, ...] = (),
-              fail_off: bool = False, expect_status: int = 0) -> tuple[list[str], str]:
+              fail_off: bool = False, expect_status: int = 0, xinput: str = 'exit 0\n') -> tuple[list[str], str]:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         bin_dir = root / 'bin'
@@ -66,12 +66,12 @@ def run_setup(xrandr_query: str, *, lid_closed: bool, prop: str = '', panel_edid
             'busctl': f'echo "b {"true" if lid_closed else "false"}"\n',
             'hippos-settings': f'[ "$1" = get ] || exit 1\ncase "$2" in\n{conf}*) exit 1 ;;\nesac\n',
             'hippos-resolution': 'exit 0\n',
-            'xinput': 'exit 0\n',
+            'xinput': xinput,
         }
         for name, body in tools.items():
             (bin_dir / name).write_text('#!/bin/sh\n' + body)
             (bin_dir / name).chmod(0o755)
-        env = {**os.environ, 'PATH': f'{bin_dir}:{os.environ["PATH"]}', 'DRM_SYSFS': str(drm)}
+        env = {**os.environ, 'PATH': f'{bin_dir}:{os.environ["PATH"]}', 'DRM_SYSFS': str(drm), 'CALLS': str(calls)}
         result = subprocess.run(['bash', str(SCRIPT)], env=env, capture_output=True, text=True)
         assert result.returncode == expect_status, result.stderr
         return (result.stdout + result.stderr).splitlines(), calls.read_text() if calls.exists() else ''
@@ -150,6 +150,32 @@ class LidTests(unittest.TestCase):
         _, calls = run_setup(DESKTOP_DUAL, lid_closed=True)
         self.assertNotIn('--off', calls)
         self.assertNotIn('HDMI-1', calls)
+
+
+ROTATED_HANDHELD = 'DSI-1 connected primary 960x720+0+0 left (normal left inverted right x axis y axis) 61mm x 81mm\n'
+POINTERS = (
+    'case "$1 $2" in\n'
+    '"list --short") printf "  hippos hotkeys\\tid=10\\t[slave  pointer  (2)]\\n'
+    '  touchscreen\\tid=11\\t[slave  pointer  (2)]\\n  tablet\\tid=12\\t[slave  pointer  (2)]\\n" ;;\n'
+    '"list --long") case "$3" in\n'
+    '    10) printf "\\t\\tMode: relative\\n" ;;\n'
+    '    11) printf "\\t\\tMode: absolute\\n\\t\\tTouch mode: direct\\n" ;;\n'
+    '    12) printf "\\t\\tMode: absolute\\n" ;;\n'
+    '  esac ;;\n'
+    '*) echo "xinput $*" >> "$CALLS" ;;\n'
+    'esac\n'
+)
+
+
+class PointerTests(unittest.TestCase):
+    def test_rotation_only_moves_absolute_pointers(self):
+        _, calls = run_setup(ROTATED_HANDHELD, lid_closed=False, settings={'display.rotate': '270'}, xinput=POINTERS)
+        self.assertNotIn('xinput --map-to-output 10', calls)
+        self.assertNotIn('set-prop 10', calls)
+        self.assertIn('xinput --map-to-output 11 DSI-1\n', calls)
+        self.assertIn('xinput set-prop 11 Coordinate Transformation Matrix 0 -1 1 1 0 0 0 0 1\n', calls)
+        self.assertIn('xinput --map-to-output 12 DSI-1\n', calls)
+        self.assertNotIn('set-prop 12', calls)
 
 
 def run_hotplug(before: str, after: str, *, running_game: bool, session: str = 'es', run_dir: Path | None = None,
