@@ -148,17 +148,22 @@ if version_lt "$APPLIED" "0.7.0"; then
     rm -f /var/lib/hippos/emulators/defaults.yml
 fi
 
-PORTMASTER_ZIP=/usr/share/hippos/portmaster/PortMaster.zip
-PORTMASTER_PARENT=/userdata/.local/share
-if version_lt "$APPLIED" "0.7.1" && [[ -f "$PORTMASTER_ZIP" && ! -e "$PORTMASTER_PARENT/PortMaster" ]]; then
+PORTMASTER_DIR=/userdata/.local/share/PortMaster
+if version_lt "$APPLIED" "0.7.1" && [[ ! -e "$PORTMASTER_DIR" ]]; then
     log "0.7.1: PortMaster is installed for the hippos user"
-    mkdir -p "$PORTMASTER_PARENT"
-    unzip -q "$PORTMASTER_ZIP" -d "$PORTMASTER_PARENT"
-    cp "$PORTMASTER_PARENT/PortMaster/hippos/control.txt" "$PORTMASTER_PARENT/PortMaster/control.txt"
-    mkdir -p /userdata/roms/ports
-    [[ -e /userdata/roms/ports/PortMaster.sh ]] || cp "$PORTMASTER_PARENT/PortMaster/PortMaster.sh" /userdata/roms/ports/PortMaster.sh
-    chown hippos:users /userdata/.local "$PORTMASTER_PARENT"
-    chown -R hippos:users "$PORTMASTER_PARENT/PortMaster" /userdata/roms/ports/PortMaster.sh
+    /usr/lib/hippos/hippos-portmaster-install
+fi
+
+portmaster_has_empty_files() {
+    comm -12 \
+        <(find "$PORTMASTER_DIR" -type f -empty -printf 'PortMaster/%P\n' | sort) \
+        <(unzip -Zl /usr/share/hippos/portmaster/PortMaster.zip | awk '/^-/ && $4 > 0 {sub(/^([^ ]+ +){9}/, ""); print}' | sort) \
+        | grep -q .
+}
+
+if version_lt "$APPLIED" "0.7.7" && [[ -d "$PORTMASTER_DIR" ]] && portmaster_has_empty_files; then
+    log "0.7.7: PortMaster's install is incomplete, unpacking it again"
+    /usr/lib/hippos/hippos-portmaster-install
 fi
 
 if version_lt "$APPLIED" "0.7.1" && [[ -d /userdata/Desktop ]]; then

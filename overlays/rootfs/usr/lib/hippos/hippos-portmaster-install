@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PORTMASTER_ZIP=/usr/share/hippos/portmaster/PortMaster.zip
+PORTMASTER_PARENT=/userdata/.local/share
+PORTMASTER_DIR="$PORTMASTER_PARENT/PortMaster"
+PORTS_DIR=/userdata/roms/ports
+
+mkdir -p "$PORTMASTER_PARENT" "$PORTS_DIR"
+unzip -oq "$PORTMASTER_ZIP" -d "$PORTMASTER_PARENT"
+cp "$PORTMASTER_DIR/hippos/control.txt" "$PORTMASTER_DIR/control.txt"
+[[ -s "$PORTS_DIR/PortMaster.sh" ]] || cp "$PORTMASTER_DIR/PortMaster.sh" "$PORTS_DIR/PortMaster.sh"
+chown hippos:users /userdata/.local "$PORTMASTER_PARENT"
+chown -R hippos:users "$PORTMASTER_DIR" "$PORTS_DIR/PortMaster.sh"
+sync -f "$PORTMASTER_DIR"
