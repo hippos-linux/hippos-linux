@@ -40,6 +40,21 @@ def _read_shadps4_json(path: Path) -> dict[str, dict[str, object]]:
         return {}
     return config if isinstance(config, dict) else {}
 
+def _share_desktop_patches(user_dir: Path) -> None:
+    SHADPS4_PATCHES_DIR.mkdir(parents=True, exist_ok=True)
+    patches = user_dir / 'patches'
+    if patches.is_symlink():
+        if patches.readlink() == SHADPS4_PATCHES_DIR:
+            return
+        patches.unlink()
+    elif patches.is_dir():
+        if any(patches.iterdir()):
+            _log.warning("Keeping %s: move its patches to %s to share them with the desktop launcher",
+                         patches, SHADPS4_PATCHES_DIR)
+            return
+        patches.rmdir()
+    patches.symlink_to(SHADPS4_PATCHES_DIR)
+
 def write_shadps4_config(ctx: LaunchContext) -> None:
     conf = _load_effective_hippos_conf()
     display_resolution = _display_resolution_from_conf(conf)
@@ -75,6 +90,7 @@ def write_shadps4_config(ctx: LaunchContext) -> None:
     gpu['hdr_allowed'] = _game_bool(conf, ctx, 'shadps4_hdr', False)
 
     user_dir.mkdir(parents=True, exist_ok=True)
+    _share_desktop_patches(user_dir)
     SHADPS4_SAVES.mkdir(parents=True, exist_ok=True)
     SHADPS4_ROM_DIR.mkdir(parents=True, exist_ok=True)
     config_path.write_text(json.dumps(config, indent=4) + '\n', encoding='utf-8')
@@ -129,5 +145,6 @@ SHADPS4_RUNTIME_DIR = CONFIGS / 'shadps4-runtime'
 SHADPS4_SAVES = SAVES / 'shadps4'
 SHADPS4_BUNDLE_DIR = Path('/opt/emulators/shadps4')
 SHADPS4_ROM_DIR = USERDATA / 'roms' / 'ps4'
+SHADPS4_PATCHES_DIR = USERDATA / 'shadPS4' / 'patches'
 
 register(Emulator('shadps4', launch_shadps4))

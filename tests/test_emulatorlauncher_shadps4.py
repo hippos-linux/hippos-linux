@@ -18,7 +18,8 @@ class ShadPS4ConfigTests(unittest.TestCase):
         for patcher in (
             mock.patch.multiple(shad, SHADPS4_RUNTIME_DIR=self.runtime, SHADPS4_BUNDLE_DIR=self.root / 'missing',
                                 USERDATA=self.root, SHADPS4_ROM_DIR=self.root / 'roms',
-                                SHADPS4_SAVES=self.root / 'saves/shadps4'),
+                                SHADPS4_SAVES=self.root / 'saves/shadps4',
+                                SHADPS4_PATCHES_DIR=self.root / 'shadPS4/patches'),
             mock.patch.object(shad, '_load_effective_hippos_conf', return_value={}),
             mock.patch.object(shad, '_display_resolution_from_conf', return_value=(1920, 1080)),
             mock.patch.object(shad, '_game_bool', return_value=False),
@@ -39,6 +40,39 @@ class ShadPS4ConfigTests(unittest.TestCase):
         self.assertEqual(config['General']['install_dirs'], [{'path': str(self.root / 'roms'), 'enabled': True}])
         self.assertEqual(config['General']['home_dir'], str(self.root / 'saves/shadps4'))
         self.assertFalse((self.runtime / 'shadPS4/config.toml').exists())
+
+    def test_patches_are_shared_with_the_desktop_launcher(self):
+        shad.write_shadps4_config(mock.Mock())
+        patches = self.runtime / 'shadPS4/patches'
+        self.assertEqual(patches.readlink(), self.root / 'shadPS4/patches')
+        self.assertTrue((self.root / 'shadPS4/patches').is_dir())
+        shad.write_shadps4_config(mock.Mock())
+        self.assertEqual(patches.readlink(), self.root / 'shadPS4/patches')
+
+    def test_a_stale_patches_link_is_repointed(self):
+        patches = self.runtime / 'shadPS4/patches'
+        patches.parent.mkdir(parents=True)
+        patches.symlink_to(self.root / 'gone')
+        shad.write_shadps4_config(mock.Mock())
+        self.assertEqual(patches.readlink(), self.root / 'shadPS4/patches')
+
+    def test_patches_are_shared_from_the_portable_user_folder(self):
+        (self.runtime / 'user').mkdir(parents=True)
+        shad.write_shadps4_config(mock.Mock())
+        self.assertEqual((self.runtime / 'user/patches').readlink(), self.root / 'shadPS4/patches')
+
+    def test_an_empty_runtime_patches_folder_is_replaced(self):
+        (self.runtime / 'shadPS4/patches').mkdir(parents=True)
+        shad.write_shadps4_config(mock.Mock())
+        self.assertTrue((self.runtime / 'shadPS4/patches').is_symlink())
+
+    def test_patches_already_in_the_runtime_folder_are_kept(self):
+        own = self.runtime / 'shadPS4/patches/shadPS4'
+        own.mkdir(parents=True)
+        (own / 'files.json').write_text('{}')
+        shad.write_shadps4_config(mock.Mock())
+        self.assertFalse((self.runtime / 'shadPS4/patches').is_symlink())
+        self.assertTrue((own / 'files.json').exists())
 
     def test_shared_modules_are_used_until_the_user_picks_others(self):
         modules = self.root / 'bios/shadps4/sys_modules'

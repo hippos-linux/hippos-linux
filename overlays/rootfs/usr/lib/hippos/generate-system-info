@@ -4,7 +4,21 @@ import xml.etree.ElementTree as ET
 import os
 import sys
 
-from hippos_port_games import INSTRUCTIONS
+from hippos_port_games import INSTRUCTIONS as PORT_INSTRUCTIONS
+
+INSTRUCTIONS = {
+    **PORT_INSTRUCTIONS,
+    "ps4": (
+        "Games: a folder per game ending in .ps4, with the game's eboot.bin inside it or in a\n"
+        "title ID subfolder (Game.ps4/CUSA12345/eboot.bin).\n"
+        "Updates: put the update next to the folder that holds eboot.bin, named the same with\n"
+        "-UPDATE or -patch on the end (Game.ps4/CUSA12345-UPDATE).\n"
+        "DLC: put it in DLC/<title ID> in this folder, one folder per DLC (DLC/CUSA12345/<DLC folder>).\n"
+        "DLC inside the game's folder isn't found.\n"
+        "Patches: download and tick them in the shadPS4 launcher in desktop mode; games started\n"
+        "from EmulationStation use the same patches."
+    ),
+}
 
 ES_SYSTEMS = "/usr/share/emulationstation/es_systems.cfg"
 ROMS_POOL  = "/userdata/roms"
