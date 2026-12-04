@@ -103,7 +103,7 @@ class LidTests(unittest.TestCase):
     def test_panel_comes_back_when_lid_opens(self):
         lines, calls = run_setup(NVIDIA_PANEL_OFF_AND_TV, lid_closed=False, panel_edid=PANEL_EDID,
                                  prop=f'HDMI-0 connected primary\n{edid_prop(TV_EDID)}DP-2 connected\n{edid_prop(PANEL_EDID)}')
-        self.assertIn('--output DP-2 --preferred --right-of HDMI-0\n', calls)
+        self.assertIn('--output DP-2 --preferred --rotate normal --right-of HDMI-0\n', calls)
         self.assertIn('[hippos-display-setup] lid open, DP-2 back on', lines)
 
     def test_lid_closed_without_external_screen_keeps_panel(self):
@@ -165,6 +165,31 @@ POINTERS = (
     '*) echo "xinput $*" >> "$CALLS" ;;\n'
     'esac\n'
 )
+
+
+PANEL_LEFT_SIDE_UP = ('DSI-1 connected primary 720x960+0+0 (normal left inverted right x axis y axis) 0mm x 0mm\n'
+                      '\tpanel orientation: Left Side Up \n'
+                      '\t\tsupported: Normal, Upside Down, Left Side Up, Right Side Up\n')
+
+
+class RotationTests(unittest.TestCase):
+    def test_auto_follows_the_panel_orientation(self):
+        _, calls = run_setup(ROTATED_HANDHELD, lid_closed=False, prop=PANEL_LEFT_SIDE_UP,
+                             settings={'display.rotate': 'auto'})
+        self.assertIn('--output DSI-1 --preferred --rotate left --primary\n', calls)
+
+    def test_unset_rotation_counts_as_auto(self):
+        _, calls = run_setup(ROTATED_HANDHELD, lid_closed=False, prop=PANEL_LEFT_SIDE_UP)
+        self.assertIn('--rotate left', calls)
+
+    def test_explicit_rotation_wins_over_the_panel(self):
+        _, calls = run_setup(ROTATED_HANDHELD, lid_closed=False, prop=PANEL_LEFT_SIDE_UP,
+                             settings={'display.rotate': '0'})
+        self.assertIn('--output DSI-1 --preferred --rotate normal --primary\n', calls)
+
+    def test_output_without_the_property_stays_normal(self):
+        _, calls = run_setup(DESKTOP_DUAL, lid_closed=False, settings={'display.rotate': 'auto'})
+        self.assertIn('--output DP-1 --preferred --rotate normal --primary\n', calls)
 
 
 class PointerTests(unittest.TestCase):

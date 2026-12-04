@@ -21,10 +21,11 @@ RES=$(hippos-settings get display.resolution 2>/dev/null || true)
 ROTATE=$(hippos-settings get display.rotate 2>/dev/null || true)
 
 case "${ROTATE}" in
+    0)     ROTATION="normal"   ;;
     90|1)  ROTATION="right"    ;;
     180|2) ROTATION="inverted" ;;
     270|3) ROTATION="left"     ;;
-    *)     ROTATION="normal"   ;;
+    *)     ROTATION=""         ;;
 esac
 
 DRM_SYSFS="${DRM_SYSFS:-/sys/class/drm}"
@@ -57,6 +58,17 @@ internal_panel_output() {
     done
 }
 
+panel_rotation() {
+    case "$(xrandr --prop 2>/dev/null | awk -v out="$1" '
+            /^[^ \t]/ { found = ($1 == out); next }
+            found && /^\tpanel orientation:/ { sub(/^\tpanel orientation: */, ""); sub(/[ \t]+$/, ""); print; exit }')" in
+        "Right Side Up") echo right    ;;
+        "Left Side Up")  echo left     ;;
+        "Upside Down")   echo inverted ;;
+        *)               echo normal   ;;
+    esac
+}
+
 lid_closed() {
     [[ "$(busctl get-property org.freedesktop.login1 /org/freedesktop/login1 \
             org.freedesktop.login1.Manager LidClosed 2>/dev/null)" == "b true" ]]
@@ -83,6 +95,10 @@ OUTPUT="${OUTPUT:-$(awk '/ connected/ {print $1; exit}' <<< "$XRANDR_STATE")}"
 if [[ "$PANEL_OFF" == true && "$OUTPUT" == "$INTERNAL_PANEL" ]]; then
     echo "[hippos-display-setup] lid closed, using $EXTERNAL_OUTPUT instead of $INTERNAL_PANEL"
     OUTPUT="$EXTERNAL_OUTPUT"
+fi
+if [[ -z "$ROTATION" ]]; then
+    ROTATION="$(panel_rotation "$OUTPUT")"
+    echo "[hippos-display-setup] $OUTPUT rotation from its panel orientation: $ROTATION"
 fi
 
 if [[ "${_CRT_ENABLED}" != "true" && "${_CRT_ACTIVE}" != "true" ]]; then
@@ -122,7 +138,7 @@ if [[ "$PANEL_OFF" == true ]]; then
     fi
 elif [[ -n "$INTERNAL_PANEL" && "$INTERNAL_PANEL" != "$OUTPUT" ]] \
         && grep -qE "^${INTERNAL_PANEL} connected (primary )?\(" <<< "$XRANDR_STATE"; then
-    if err=$(xrandr --output "$INTERNAL_PANEL" --preferred --right-of "$OUTPUT" 2>&1); then
+    if err=$(xrandr --output "$INTERNAL_PANEL" --preferred --rotate "$(panel_rotation "$INTERNAL_PANEL")" --right-of "$OUTPUT" 2>&1); then
         echo "[hippos-display-setup] lid open, $INTERNAL_PANEL back on"
     else
         echo "[hippos-display-setup] could not turn $INTERNAL_PANEL back on: $err" >&2

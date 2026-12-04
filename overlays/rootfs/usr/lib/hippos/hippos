@@ -71,7 +71,7 @@ Commands:
   display get                    show current output, resolution and rotation
   display set <WxH[@R]>          set resolution and save to settings
   display output <name>          set default output and save to settings
-  display rotate <0-3>           set rotation (0=normal 1=right 2=inverted 3=left)
+  display rotate <auto|0-3>      set rotation (auto=from the panel 0=normal 1=right 2=inverted 3=left)
   screenshot [path]              take a screenshot (saved to /userdata/screenshots/)
 
   wifi list                      scan for nearby Wi-Fi networks
@@ -501,8 +501,9 @@ def cmd_display(args: list[str]) -> int:
     if subcmd == 'get':
         output = _setting('display.output') or '(auto)'
         res    = _setting('display.resolution') or 'preferred'
-        _rot_map = {'0': 'normal', '1': 'right', '2': 'inverted', '3': 'left'}
-        rotate = _setting('display.rotate') or '0'
+        _rot_map = {'auto': 'from the panel', '0': 'normal', '1': 'right', '90': 'right',
+                    '2': 'inverted', '180': 'inverted', '3': 'left', '270': 'left'}
+        rotate = _setting('display.rotate') or 'auto'
         print(f'Output:     {output}')
         print(f'Resolution: {res}')
         print(f'Rotation:   {_rot_map.get(rotate, "normal")} ({rotate})')
@@ -540,11 +541,16 @@ def cmd_display(args: list[str]) -> int:
 
     if subcmd == 'rotate':
         if len(args) < 2:
-            print('Usage: hippos display rotate <0-3>', file=sys.stderr)
+            print('Usage: hippos display rotate <auto|0-3>', file=sys.stderr)
             return 1
         val = args[1]
+        if val == 'auto':
+            subprocess.run([str(HIPPOS_SETTINGS), 'set', 'display.rotate', val])
+            subprocess.run(['/usr/lib/hippos/hippos-display-setup'], env=env)
+            print('Rotation set to: auto (from the panel)')
+            return 0
         if val not in ('0', '1', '2', '3'):
-            print('Rotation must be 0, 1, 2, or 3', file=sys.stderr)
+            print('Rotation must be auto, 0, 1, 2 or 3', file=sys.stderr)
             return 1
         _rot_map = {'0': 'normal', '1': 'right', '2': 'inverted', '3': 'left'}
         rotation = _rot_map[val]
