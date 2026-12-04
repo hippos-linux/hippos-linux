@@ -86,7 +86,28 @@ if [[ "${1:-}" == "--screen" ]]; then
 fi
 [[ -z "$PSCREEN" ]] && _select_output
 
+_list_gpus() {
+    local card dev pci vendor name
+    for card in /sys/class/drm/card*; do
+        [[ "${card##*/}" == *-* ]] && continue
+        dev="$(readlink -f "${card}/device")"
+        [[ "$(basename "$(readlink -f "${dev}/subsystem")")" == pci ]] || continue
+        pci="${dev##*/}"
+        case "$(cat "${dev}/vendor")" in
+            0x10de) vendor=NVIDIA ;;
+            0x1002) vendor=AMD ;;
+            0x8086) vendor=Intel ;;
+            *) continue ;;
+        esac
+        name="$(lspci -mm -s "${pci}" 2>/dev/null | awk -F'"' '{ n = $6; if (match(n, /\[[^]]*\]/)) n = substr(n, RSTART + 1, RLENGTH - 2); print n }')"
+        echo "${pci} ${vendor} ${name:-${pci}}"
+    done
+}
+
 case "${1:-}" in
+    listGpus)
+        _list_gpus
+        ;;
     listModes)
         if _crt_active && [[ -f /userdata/system/videomodes.conf ]]; then
             cat /userdata/system/videomodes.conf

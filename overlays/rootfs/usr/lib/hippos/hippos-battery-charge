@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Usage: hippos-battery-charge list | get | set <auto|fast|standard|longlife> | apply
+# Battery charging mode, saved as system.battery.chargemode: auto leaves it to the firmware,
+# longlife stops charging at about 80%.
+set -euo pipefail
+
+[[ "${1:-}" =~ ^(set|apply)$ && "${EUID}" -ne 0 ]] && exec sudo -n "$0" "$@"
+
+FIRMWARE_MODE_FILE=/userdata/system/.config/hippos-battery-charge
+LONGLIFE_LIMIT=80
+
+find_battery() {
+    local psy
+    for psy in /sys/class/power_supply/*; do
+        [[ "$(cat "${psy}/type" 2>/dev/null)" == Battery ]] || continue
+        [[ "$(cat "${psy}/scope" 2>/dev/null)" == Device ]] && continue
+        if [[ -e "${psy}/charge_types" ]]; then
+            echo "${psy}"
+            return 0
+        fi
+        if [[ "${psy##*/}" == BAT* && -e "${psy}/charge_control_end_threshold" ]]; then
+            echo "${psy}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+mode_name() {
+    case "$1" in
+        Fast) echo fast ;;
+        Standard) echo standard ;;
+        Long_Life) echo longlife ;;
+    esac
+}
+
+sysfs_mode() {
+    case "$1" in
+        fast) echo Fast ;;
+        standard) echo Standard ;;
+        longlife) echo Long_Life ;;
+    esac
+}
+
+firmware_setting() {
+    if [[ -e "$1/charge_types" ]]; then
+        sed -n 's/.*\[\([^]]*\)\].*/\1/p' "$1/charge_types"
+    else
+        cat "$1/charge_control_end_threshold"
+    fi
+}
+
+restore_firmware_setting() {
+    if [[ -e "$1/charge_types" ]]; then
+        echo "$2" >"$1/charge_types"
+    else
+        echo "$2" >"$1/charge_control_end_threshold"
+    fi
+}
+
+current_mode() {
+    if [[ -e "$1/charge_types" ]]; then
+        mode_name "$(firmware_setting "$1")"
+    elif [[ "$(cat "$1/charge_control_end_threshold")" -lt 100 ]]; then
+        echo longlife
+    else
+        echo standard
+    fi
+}
+
+supported_modes() {
+    if [[ -e "$1/charge_types" ]]; then
+        local type
+        for type in $(tr -d '[]' <"$1/charge_types"); do
+            mode_name "${type}"
+        done
+    else
+        printf '%s\n' standard longlife
+    fi
+}
+
+write_mode() {
+    if [[ -e "$1/charge_types" ]]; then
+        sysfs_mode "$2" >"$1/charge_types"
+    elif [[ "$2" == longlife ]]; then
+        echo "${LONGLIFE_LIMIT}" >"$1/charge_control_end_threshold"
+    else
+        echo 100 >"$1/charge_control_end_threshold"
+    fi
+}
+
+set_mode() {
+    local battery="$1" mode="${2:-auto}"
+    if [[ "${mode}" == auto ]]; then
+        [[ -f "${FIRMWARE_MODE_FILE}" ]] || return 0
+        restore_firmware_setting "${battery}" "$(cat "${FIRMWARE_MODE_FILE}")"
+        rm -f "${FIRMWARE_MODE_FILE}"
+        return 0
+    fi
+    if ! supported_modes "${battery}" | grep -qFx -- "${mode}"; then
+        echo "unsupported mode: ${mode}" >&2
+        return 1
+    fi
+    if [[ ! -f "${FIRMWARE_MODE_FILE}" ]]; then
+        mkdir -p "${FIRMWARE_MODE_FILE%/*}"
+        firmware_setting "${battery}" >"${FIRMWARE_MODE_FILE}"
+    fi
+    write_mode "${battery}" "${mode}"
+}
+
+battery="$(find_battery)" || exit 1
+
+case "${1:-}" in
+    list) supported_modes "${battery}" ;;
+    get) current_mode "${battery}" ;;
+    set) set_mode "${battery}" "${2:-}" ;;
+    apply) set_mode "${battery}" "$(hippos-settings get system.battery.chargemode 2>/dev/null || true)" ;;
+    *)
+        echo "usage: $0 list | get | set <auto|fast|standard|longlife> | apply" >&2
+        exit 1
+        ;;
+esac

@@ -45,6 +45,7 @@ if [[ -z "$(battery_level)" ]]; then
 fi
 
 log "Starting"
+hippos-battery-charge apply || log "Charging mode not applied"
 
 ac="$(ac_connected)"
 if [[ "${ac}" == 0 ]]; then

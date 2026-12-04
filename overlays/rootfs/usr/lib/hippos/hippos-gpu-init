@@ -215,6 +215,20 @@ find_connected_gpu() {
     done
 }
 
+prime_choose() {
+    local dev="/sys/bus/pci/devices/$1"
+    [[ -r "${dev}/vendor" ]] || return 1
+    local dri_prime
+    dri_prime="pci-$(printf '%s' "$1" | tr ':.' '__')"
+    case "$(cat "${dev}/vendor")" in
+        0x10de) touch /var/tmp/hippos-nvidia.prime || return 1 ;;
+        0x1002) printf '%s\n' "${dri_prime}" > /var/tmp/hippos-amd.prime || return 1 ;;
+        0x8086) printf '%s\n' "${dri_prime}" > /var/tmp/hippos-intel.prime || return 1 ;;
+        *) return 1 ;;
+    esac
+    log "PRIME: display.gpu ${1}"
+}
+
 prime_init() {
     rm -f /var/tmp/hippos-nvidia.prime /var/tmp/hippos-amd.prime /var/tmp/hippos-intel.prime
 
@@ -223,6 +237,13 @@ prime_init() {
     [[ "${gpu_count}" -lt 2 ]] && { log "Single GPU — no PRIME needed"; return; }
 
     log "Multi-GPU detected (${gpu_count}) — checking PRIME"
+
+    local chosen_gpu
+    chosen_gpu="$(hippos-settings get display.gpu 2>/dev/null || true)"
+    if [[ -n "${chosen_gpu}" ]]; then
+        prime_choose "${chosen_gpu}" && return
+        log "display.gpu ${chosen_gpu} not found — choosing automatically"
+    fi
 
     if [[ "$(get_conf nvidia-prime)" != "false" ]]; then
         local ngpu
