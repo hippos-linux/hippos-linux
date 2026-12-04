@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Usage: hippos-shutdown [shutdown | reboot | suspend | hibernate | hybrid]
 #        hippos-shutdown --now shutdown | reboot    power off or reboot without asking EmulationStation first
+#        hippos-shutdown --resolve                  print what no argument does on this device
+# With no argument it follows system.suspendmode, and shuts down when the device can't sleep that way.
 
 [[ "${EUID}" -ne 0 ]] && exec sudo "$0" "$@"
 
@@ -9,10 +11,11 @@ ES_API=http://127.0.0.1:1234
 mkdir -p /run/hippos
 
 ask_es=1
-if [[ "${1:-}" == --now ]]; then
-    ask_es=0
-    shift
-fi
+resolve_only=0
+case "${1:-}" in
+    --now)     ask_es=0;       shift ;;
+    --resolve) resolve_only=1; shift ;;
+esac
 
 ACTION="${1:-}"
 
@@ -24,9 +27,26 @@ through_es() {
     curl -sf --connect-timeout 2 --max-time 5 -o /dev/null "${ES_API}/$1"
 }
 
+sleep_supported() {
+    local method
+    case "$1" in
+        suspend)             method=CanSuspend     ;;
+        hibernate)           method=CanHibernate   ;;
+        hybrid|hybrid-sleep) method=CanHybridSleep ;;
+        *)                   return 0              ;;
+    esac
+    [[ "$(busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager "${method}" 2>/dev/null)" != 's "na"' ]]
+}
+
 if [[ -z "${ACTION}" ]]; then
     ACTION="$(hippos-settings get system.suspendmode 2>/dev/null || true)"
     [[ -z "${ACTION}" ]] && ACTION="suspend"
+    sleep_supported "${ACTION}" || ACTION="shutdown"
+fi
+
+if (( resolve_only )); then
+    echo "${ACTION}"
+    exit 0
 fi
 
 case "${ACTION}" in

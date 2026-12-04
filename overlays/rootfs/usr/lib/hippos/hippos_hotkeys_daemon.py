@@ -42,6 +42,15 @@ ECODES_NAMES: dict[int, str] = {
 
 SDLK_SCANCODE_MASK = 1 << 30
 
+LONG_PRESS_SECONDS = 3.0
+LONG_PRESS_SUFFIX = '_long'
+SLEEP_DETECT_SECONDS = 0.5
+WAKE_PRESS_SECONDS = 2.0
+
+
+def sleep_offset() -> float:
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+
 _ASCII_TO_EVDEV_NAME: dict[str, str] = {
     ' ': 'KEY_SPACE', '-': 'KEY_MINUS', '=': 'KEY_EQUAL',
     '[': 'KEY_LEFTBRACE', ']': 'KEY_RIGHTBRACE', '\\': 'KEY_BACKSLASH',
@@ -262,6 +271,8 @@ class DeviceState:
     consumed_keys: set[int] = field(default_factory=set)
     active_combos: set[frozenset[str]] = field(default_factory=set)
     pad:        PadMapper | None = None
+    command_presses: dict[int, float] = field(default_factory=dict)
+    long_presses_fired: set[int] = field(default_factory=set)
 
 class HotkeyDaemon:
     def __init__(self, permanent: bool = False) -> None:
@@ -281,6 +292,8 @@ class HotkeyDaemon:
         self.combo_actions: list[dict[str, Any]] = []
         self.pad_maps: dict[str, tuple[list[dict], float]] = {}
         self.control_socket: socket.socket | None = None
+        self.sleep_offset = sleep_offset()
+        self.resumed_at: float | None = None
         self._reload_all()
 
     def _reload_all(self) -> None:
@@ -341,19 +354,69 @@ class HotkeyDaemon:
         target = self._resolve_action(action)
         if target is None:
             return False
-        if action == 'exit':
-            if isinstance(target, str) and not begin:
-                send_mouse_reset(self.uinput)
-            elif not isinstance(target, str) and begin:
-                send_mouse_reset(self.uinput)
-        if isinstance(target, str):
-            if not begin:
-                log(f'cmd {action}')
-                subprocess.Popen(target, shell=True, start_new_session=True)
-        else:
-            log(f'key {action} {"dn" if begin else "up"}')
-            send_keys(self.uinput, target, begin)
+        if action == 'exit' and begin:
+            send_mouse_reset(self.uinput)
+        log(f'key {action} {"dn" if begin else "up"}')
+        send_keys(self.uinput, target, begin)
         return True
+
+    def _run_command(self, action: str, command: str) -> None:
+        if action == 'exit':
+            send_mouse_reset(self.uinput)
+        log(f'cmd {action}')
+        subprocess.Popen(command, shell=True, start_new_session=True)
+
+    def _check_resume(self) -> None:
+        offset = sleep_offset()
+        if offset - self.sleep_offset > SLEEP_DETECT_SECONDS:
+            log('resumed from sleep')
+            self.resumed_at = time.time()
+            for state in self.devices.values():
+                state.command_presses.clear()
+                state.long_presses_fired.clear()
+        self.sleep_offset = offset
+
+    def _is_wake_press(self, event: evdev.InputEvent) -> bool:
+        return (event.code == ecodes.KEY_POWER and self.resumed_at is not None
+                and abs(event.timestamp() - self.resumed_at) < WAKE_PRESS_SECONDS)
+
+    def _long_press_command(self, action: str) -> str | None:
+        target = self._resolve_action(action + LONG_PRESS_SUFFIX)
+        return target if isinstance(target, str) else None
+
+    def _command_key(self, state: DeviceState, event: evdev.InputEvent, action: str, command: str) -> None:
+        if event.value == 1:
+            if self._is_wake_press(event):
+                log(f'{action}: press that woke the system, ignored')
+            else:
+                state.command_presses[event.code] = event.timestamp()
+            return
+        pressed = state.command_presses.pop(event.code, None)
+        if event.code in state.long_presses_fired:
+            state.long_presses_fired.discard(event.code)
+        elif pressed is None:
+            return
+        elif event.timestamp() - pressed >= LONG_PRESS_SECONDS and self._long_press_command(action):
+            self._run_command(action + LONG_PRESS_SUFFIX, self._long_press_command(action))
+        else:
+            self._run_command(action, command)
+
+    def _long_presses(self) -> list[tuple[DeviceState, int, str, float]]:
+        held = []
+        for state in self.devices.values():
+            for code, pressed in state.command_presses.items():
+                action = state.action_map.get(code)
+                if action is None or code in state.long_presses_fired:
+                    continue
+                if self._long_press_command(action):
+                    held.append((state, code, action, pressed + LONG_PRESS_SECONDS))
+        return held
+
+    def _fire_long_presses(self, now: float) -> None:
+        for state, code, action, due in self._long_presses():
+            if now >= due:
+                state.long_presses_fired.add(code)
+                self._run_command(action + LONG_PRESS_SUFFIX, self._long_press_command(action))
 
     def execute_combo_target(self, target: str | list[str]) -> None:
         if isinstance(target, list):
@@ -504,7 +567,13 @@ class HotkeyDaemon:
 
                 if event.code in state.action_map and event.value in (0, 1):
                     action = state.action_map[event.code]
-                    if not state.grabbed and self._resolve_action(action) == event.code:
+                    target = self._resolve_action(action)
+                    if not state.grabbed and target == event.code:
+                        continue
+                    if isinstance(target, str):
+                        if not state.grabbed and event.code == ecodes.KEY_POWER:
+                            continue
+                        self._command_key(state, event, action, target)
                         continue
                     consumed = self.execute_action(action, event.value == 1)
                     if consumed:
@@ -539,10 +608,14 @@ class HotkeyDaemon:
         while True:
             pads = [state.pad for state in self.devices.values() if state.pad is not None]
             timeout = int(MOUSE_INTERVAL * 1000) if any(pad.mouse_active() for pad in pads) else 1000
+            long_press_due = min((due for *_, due in self._long_presses()), default=None)
+            if long_press_due is not None:
+                timeout = min(timeout, max(0, int((long_press_due - time.time()) * 1000) + 1))
             try:
                 events = self.poll.poll(timeout)
             except select.error:
                 continue
+            self._check_resume()
 
             for fd, _ in events:
                 try:
@@ -567,6 +640,7 @@ class HotkeyDaemon:
             moment = time.monotonic()
             for pad in pads:
                 pad.move_mouse(moment)
+            self._fire_long_presses(time.time())
 
 def cmd_send(action: str) -> None:
     ctx_data = load_json(CONTEXT_FILE if CONTEXT_FILE.exists() else DEFAULT_CONTEXT_FILE, {})
