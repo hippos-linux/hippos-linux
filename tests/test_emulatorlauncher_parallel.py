@@ -161,11 +161,11 @@ class PowerSettingsTests(unittest.TestCase):
             finished.append(args)
             return SimpleNamespace(returncode=0)
 
-        with mock.patch.object(power, '_run_tool', slow_tool):
+        with mock.patch.object(power, '_run_tool', slow_tool), mock.patch.object(power, '_run_detached'):
             started = time.perf_counter()
             with power.game_power_settings({}, 'gbc', Path('/userdata/roms/gbc/game.gbc')):
                 self.assertLess(time.perf_counter() - started, 0.2)
-            self.assertEqual(finished, [(power._POWER_MODE_TOOL, 'default')])
+            self.assertEqual(finished, [(power._POWER_MODE_TOOL, 'default'), (power._PERF_TOOL, 'end-game')])
 
     def test_game_power_mode_default_applies_and_restores_after_the_game(self):
         calls = []
@@ -174,11 +174,33 @@ class PowerSettingsTests(unittest.TestCase):
             calls.append(args)
             return SimpleNamespace(returncode=0)
 
-        with mock.patch.object(power, '_run_tool', tool):
+        with mock.patch.object(power, '_run_tool', tool), mock.patch.object(power, '_run_detached'):
             with power.game_power_settings({'global.game_powermode': 'highperformance'}, 'gbc',
                                            Path('/userdata/roms/gbc/game.gbc')):
                 pass
-        self.assertEqual(calls, [(power._POWER_MODE_TOOL, 'highperformance'), (power._POWER_MODE_TOOL, 'default')])
+        self.assertEqual(calls, [(power._POWER_MODE_TOOL, 'highperformance'), (power._PERF_TOOL, 'end-game'),
+                                 (power._POWER_MODE_TOOL, 'default')])
+
+    def test_game_fan_profile_applies_and_restores_after_the_game(self):
+        calls = []
+
+        def tool(*args):
+            calls.append(args)
+            return SimpleNamespace(returncode=0)
+
+        with mock.patch.object(power, '_run_tool', tool), mock.patch.object(power, '_run_detached'):
+            with power.game_power_settings({'gbc.fanprofile': 'performance'}, 'gbc',
+                                           Path('/userdata/roms/gbc/game.gbc')):
+                pass
+        self.assertIn((power._FAN_TOOL, 'set', 'performance'), calls)
+        self.assertLess(calls.index((power._PERF_TOOL, 'end-game')), calls.index((power._FAN_TOOL, 'apply')))
+
+    def test_tdp_is_restored_after_every_game(self):
+        with mock.patch.object(power, '_run_tool', return_value=SimpleNamespace(returncode=0)), \
+                mock.patch.object(power, '_run_detached') as detached:
+            with power.game_power_settings({}, 'gbc', Path('/userdata/roms/gbc/game.gbc')):
+                pass
+        detached.assert_called_once_with(power._TDP_TOOL, 'restore', str(power._PROFILE_SETTLE_SECONDS))
 
     def test_power_mode_finishes_before_the_tdp_tool_runs(self):
         order = []

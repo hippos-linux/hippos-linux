@@ -1,0 +1,212 @@
+#!/usr/bin/env bash
+# Usage: hippos-perf ingame | has battery|tdp|profile|fan | status
+#        hippos-perf get <setting> | show <setting> | set <setting> <value>
+#        hippos-perf save game|system | end-game
+# Settings: acmode and batterymode (power mode on charger and on battery), mode (power mode of the
+# running game: default, highperformance, balanced, powersaver), tdp (10-120 % of the CPU's
+# maximum, +n/-n), profile (platform profile), fan (quiet, balanced, performance, max).
+# Outside a game tdp, profile and fan are saved. In a game they change until it ends;
+# save game or save system keeps them for that game or its system.
+
+API=http://127.0.0.1:1234
+GAME_CHANGES="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hippos-perf-game"
+TDP_MIN=10
+TDP_MAX=120
+
+setting() { hippos-settings get "$1" 2>/dev/null || true; }
+
+running_game() {
+    curl -s "${API}/runningGame" | jq -r 'select(.name != null) | "\(.systemName)\t\(.path)"' 2>/dev/null
+}
+
+game_key() {
+    local system path
+    IFS=$'\t' read -r system path <<< "$(running_game)"
+    [[ -n "${system}" ]] || return 1
+    case "$1" in
+        game)   path="${path##*/}"; echo "${system}[\"${path//[=#]/}\"]" ;;
+        system) echo "${system}" ;;
+    esac
+}
+
+game_setting() {
+    local key value
+    for key in "$(game_key game)" "$(game_key system)"; do
+        value="$(setting "${key}.$1")"
+        [[ -n "${value}" ]] && { echo "${value}"; return; }
+    done
+}
+
+changed() {
+    sed -n "s/^$1=//p" "${GAME_CHANGES}" 2>/dev/null
+}
+
+record() {
+    sed -i "/^$1=/d" "${GAME_CHANGES}" 2>/dev/null
+    echo "$1=$2" >> "${GAME_CHANGES}"
+}
+
+ingame() {
+    [[ -n "$(running_game)" ]]
+}
+
+system_battery() {
+    local supply
+    for supply in /sys/class/power_supply/*; do
+        [[ "$(cat "${supply}/type" 2>/dev/null)" == Battery && "$(cat "${supply}/scope" 2>/dev/null)" != Device ]] && { echo "${supply}"; return 0; }
+    done
+    return 1
+}
+
+has() {
+    case "$1" in
+        battery) system_battery >/dev/null ;;
+        tdp)     [[ -n "$(setting system.cpu.tdp)" ]] ;;
+        profile) [[ -n "$(setting system.platformprofile.choices)" ]] ;;
+        fan)     hippos-fan available >/dev/null ;;
+        *)       return 1 ;;
+    esac
+}
+
+first_of() {
+    local value
+    for value in "$@"; do
+        [[ -n "${value}" && "${value}" != auto ]] && { echo "${value}"; return; }
+    done
+}
+
+get() {
+    case "$1" in
+        acmode)      first_of "$(setting global.powermode)" balanced ;;
+        batterymode) first_of "$(setting global.batterymode)" balanced ;;
+        mode)        first_of "$(changed mode)" "$(hippos-power-mode get)" ;;
+        tdp)
+            if ingame; then
+                first_of "$(changed tdp)" "$(game_setting tdp)" "$(setting global.tdp)" 100
+            else
+                first_of "$(setting global.tdp)" 100
+            fi
+            ;;
+        profile)     hippos-tdp profile ;;
+        fan)         hippos-fan get ;;
+    esac
+}
+
+mode_label() {
+    case "$1" in
+        highperformance) echo "High performance" ;;
+        balanced)        echo "Balanced" ;;
+        powersaver)      echo "Power saver" ;;
+        *)               echo "Automatic" ;;
+    esac
+}
+
+watts() {
+    echo $(( ($(setting system.cpu.tdp) * $1 + 50) / 100 ))
+}
+
+show() {
+    local value
+    value="$(get "$1")"
+    case "$1" in
+        acmode|batterymode|mode) mode_label "${value}" ;;
+        tdp)                     echo "${value}% · $(watts "${value}") W" ;;
+        *)                       echo "${value^}" ;;
+    esac
+}
+
+status() {
+    local mode line
+    mode="$(get mode)"
+    if [[ "${mode}" == default ]]; then
+        local battery
+        if battery="$(system_battery)" && [[ "$(cat "${battery}/status" 2>/dev/null)" == Discharging ]]; then
+            mode="$(get batterymode)"
+        else
+            mode="$(get acmode)"
+        fi
+    fi
+    line="$(mode_label "${mode}")"
+    has profile && line+=" · $(show profile)"
+    has tdp && line+=" · $(watts "$(get tdp)") W"
+    has fan && line+=" · Fan $(get fan)"
+    echo "${line}"
+}
+
+set_tdp() {
+    local value="$1"
+    [[ "${value}" == [+-]* ]] && value=$(( $(get tdp) ${value} ))
+    value=$(( value < TDP_MIN ? TDP_MIN : value > TDP_MAX ? TDP_MAX : value ))
+    if ingame; then
+        hippos-tdp save
+        record tdp "${value}"
+    else
+        hippos-settings set global.tdp "${value}"
+    fi
+    hippos-tdp set "${value}"
+}
+
+set_profile() {
+    [[ -n "$1" ]] || return 1
+    if ingame; then
+        [[ -n "$(changed profile)" ]] || record profile "$(get profile)"
+    else
+        hippos-settings set global.platformprofile "$1"
+    fi
+    hippos-tdp profile "$1"
+    has fan && hippos-fan set "$(get fan)"
+}
+
+set_fan() {
+    if ingame; then
+        record fan "$1"
+    else
+        hippos-settings set global.fanprofile "$1"
+    fi
+    hippos-fan set "$1"
+}
+
+set_value() {
+    case "$1" in
+        acmode)      hippos-settings set global.powermode "$2"; ingame || hippos-power-mode default ;;
+        batterymode) hippos-settings set global.batterymode "$2"; ingame || hippos-power-mode default ;;
+        mode)        hippos-power-mode "$2" && record mode "$2" ;;
+        tdp)         set_tdp "$2" ;;
+        profile)     set_profile "$2" ;;
+        fan)         set_fan "$2" ;;
+        *)           return 1 ;;
+    esac
+}
+
+save() {
+    local prefix mode
+    prefix="$(game_key "$1")" || return 1
+    mode="$(get mode)"
+    hippos-settings set "${prefix}.powermode" "${mode}"
+    has tdp && hippos-settings set "${prefix}.tdp" "$(get tdp)"
+    has profile && hippos-settings set "${prefix}.platformprofile" "$(get profile)"
+    has fan && hippos-settings set "${prefix}.fanprofile" "$(get fan)"
+    return 0
+}
+
+end_game() {
+    local previous_profile
+    [[ -f "${GAME_CHANGES}" ]] || return 0
+    [[ -n "$(changed mode)" ]] && hippos-power-mode default
+    previous_profile="$(changed profile)"
+    [[ -n "${previous_profile}" ]] && hippos-tdp profile "$(first_of "$(setting global.platformprofile)" "${previous_profile}")"
+    [[ -n "$(changed fan)" || -n "${previous_profile}" ]] && has fan && hippos-fan apply
+    rm -f "${GAME_CHANGES}"
+}
+
+case "${1:-}" in
+    ingame)   ingame && echo 1 ;;
+    has)      has "${2:-}" && echo 1 ;;
+    status)   status ;;
+    get)      get "${2:-}" ;;
+    show)     show "${2:-}" ;;
+    set)      set_value "${2:-}" "${3:-}" ;;
+    save)     save "${2:-}" ;;
+    end-game) end_game ;;
+    *)        sed -n '2,9s/^# //p' "$0" >&2; exit 2 ;;
+esac

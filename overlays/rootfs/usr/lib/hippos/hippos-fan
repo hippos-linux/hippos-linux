@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# Usage: hippos-fan available | get | set <quiet|balanced|performance|max> | apply | run
+#   available  prints how the fan is controlled (asus or curve); prints nothing when it can't be
+#   get        prints the fan profile in use
+#   set        uses a profile until the next set or apply
+#   apply      uses the saved global.fanprofile (balanced when unset)
+#   run        applies the saved profile and keeps a curve fan following the temperature (hippos-fan.service)
+# balanced leaves the fan to the firmware.
+set -euo pipefail
+
+[[ "${1:-}" =~ ^(set|apply|run)$ && "${EUID}" -ne 0 ]] && exec sudo -n "$0" "$@"
+
+PROFILE_FILE=/run/hippos/fan-profile
+PROFILES="quiet balanced performance max"
+CURVE_DRIVERS="oxp_ec gpdfan ayaneo_ec"
+PWM_MANUAL=1
+PWM_AUTO=2
+ASUS_CUSTOM_CURVE=1
+ASUS_FACTORY_CURVE=3
+ASUS_MIN_TEMP=30
+ASUS_MAX_TEMP=100
+CURVE_TEMPS=(40 50 60 70 80 85)
+CURVE_DUTY=(20 35 50 70 90 100)
+PROFILE_SHIFT=10
+CHECK_SECONDS=2
+
+hwmon_named() {
+    local hwmon
+    for hwmon in /sys/class/hwmon/hwmon*; do
+        [[ " $1 " == *" $(cat "${hwmon}/name" 2>/dev/null) "* ]] && { echo "${hwmon}"; return 0; }
+    done
+    return 1
+}
+
+asus_hwmon() {
+    local hwmon
+    hwmon="$(hwmon_named asus_custom_fan_curve)" && [[ -e "${hwmon}/pwm1_enable" ]] && echo "${hwmon}"
+}
+
+curve_hwmon() {
+    local hwmon
+    hwmon="$(hwmon_named "${CURVE_DRIVERS}")" && [[ -e "${hwmon}/pwm1" && -e "${hwmon}/pwm1_enable" ]] && echo "${hwmon}"
+}
+
+available() {
+    if asus_hwmon >/dev/null; then
+        echo asus
+    elif curve_hwmon >/dev/null; then
+        echo curve
+    else
+        return 1
+    fi
+}
+
+saved_profile() {
+    local profile
+    profile="$(hippos-settings get global.fanprofile 2>/dev/null || true)"
+    [[ " ${PROFILES} " == *" ${profile} "* ]] && echo "${profile}" || echo balanced
+}
+
+current_profile() {
+    cat "${PROFILE_FILE}" 2>/dev/null || saved_profile
+}
+
+profile_shift() {
+    case "$1" in
+        quiet)       echo "${PROFILE_SHIFT}" ;;
+        performance) echo "-${PROFILE_SHIFT}" ;;
+        *)           echo 0 ;;
+    esac
+}
+
+asus_apply() {
+    local hwmon="$1" profile="$2" enable fan point temp shift
+    shift="$(profile_shift "${profile}")"
+    for enable in "${hwmon}"/pwm[0-9]_enable; do
+        echo "${ASUS_FACTORY_CURVE}" > "${enable}"
+    done
+    [[ "${profile}" == balanced ]] && return 0
+    for enable in "${hwmon}"/pwm[0-9]_enable; do
+        fan="${enable%_enable}"
+        for point in "${fan}"_auto_point[0-9]_temp; do
+            if [[ "${profile}" == max ]]; then
+                echo 255 > "${point%_temp}_pwm"
+            else
+                temp=$(( $(cat "${point}") + shift ))
+                temp=$(( temp < ASUS_MIN_TEMP ? ASUS_MIN_TEMP : temp > ASUS_MAX_TEMP ? ASUS_MAX_TEMP : temp ))
+                echo "${temp}" > "${point}"
+            fi
+        done
+        echo "${ASUS_CUSTOM_CURVE}" > "${enable}"
+    done
+}
+
+curve_duty() {
+    local profile="$1" temp="$2" shift i t0 t1 d0 d1
+    [[ "${profile}" == max || -z "${temp}" ]] && { echo 100; return; }
+    shift="$(profile_shift "${profile}")"
+    temp=$(( temp - shift ))
+    (( temp <= CURVE_TEMPS[0] )) && { echo "${CURVE_DUTY[0]}"; return; }
+    for (( i = 1; i < ${#CURVE_TEMPS[@]}; i++ )); do
+        t0=${CURVE_TEMPS[i - 1]} t1=${CURVE_TEMPS[i]} d0=${CURVE_DUTY[i - 1]} d1=${CURVE_DUTY[i]}
+        (( temp <= t1 )) && { echo $(( d0 + (d1 - d0) * (temp - t0) / (t1 - t0) )); return; }
+    done
+    echo 100
+}
+
+curve_follow() {
+    local hwmon="$1" profile
+    trap "echo ${PWM_AUTO} > '${hwmon}/pwm1_enable'" EXIT
+    trap 'exit 0' TERM INT
+    while :; do
+        profile="$(current_profile)"
+        if [[ "${profile}" == balanced ]]; then
+            [[ "$(cat "${hwmon}/pwm1_enable")" == "${PWM_AUTO}" ]] || echo "${PWM_AUTO}" > "${hwmon}/pwm1_enable"
+        else
+            [[ "$(cat "${hwmon}/pwm1_enable")" == "${PWM_MANUAL}" ]] || echo "${PWM_MANUAL}" > "${hwmon}/pwm1_enable"
+            echo $(( $(curve_duty "${profile}" "$(hippos-sysstats cpu-temp)") * 255 / 100 )) > "${hwmon}/pwm1"
+        fi
+        sleep "${CHECK_SECONDS}" &
+        wait $!
+    done
+}
+
+use_profile() {
+    local profile="$1" hwmon
+    mkdir -p "${PROFILE_FILE%/*}"
+    echo "${profile}" > "${PROFILE_FILE}"
+    hwmon="$(asus_hwmon)" && asus_apply "${hwmon}" "${profile}"
+    return 0
+}
+
+case "${1:-}" in
+    available)
+        available
+        ;;
+    get)
+        current_profile
+        ;;
+    set)
+        [[ " ${PROFILES} " == *" ${2:-} "* ]] || { echo "unknown fan profile: ${2:-}" >&2; exit 1; }
+        available >/dev/null
+        use_profile "$2"
+        ;;
+    apply)
+        available >/dev/null
+        use_profile "$(saved_profile)"
+        ;;
+    run)
+        available >/dev/null || exit 0
+        use_profile "$(saved_profile)"
+        if hwmon="$(curve_hwmon)"; then
+            curve_follow "${hwmon}"
+        fi
+        ;;
+    *)
+        sed -n '2,8s/^# //p' "$0" >&2
+        exit 2
+        ;;
+esac

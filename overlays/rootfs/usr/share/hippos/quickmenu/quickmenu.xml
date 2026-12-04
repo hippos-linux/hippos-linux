@@ -8,6 +8,10 @@
      display gives the current key codes separated by spaces.
      choice_cmd lists one choice per line of display, runs action followed by the matching line of action_arg.
      img and qrcode take height="N%" of the screen; doc opens a manual, map or picture from content.
+     graph plots each value of display over the last history="N" values; max="auto" follows the largest, warn="N" colours values above N.
+     gallery shows one tile per entry of the JSON list from display (id, title, subtitle, image); {id} in action is the tile's id,
+     confirm="text" asks before running it.
+     enabled="${command}" greys a row out unless the command prints something, and shows disabled_display instead.
      In the header, the first feature is the title line and the rest are smaller lines under it. -->
 <features>
 	<vgroup role="header">
@@ -23,8 +27,12 @@
 
 	<feature>
 		<tab display="Game" target="Game" if='${curl -s http://127.0.0.1:1234/runningGame | jq -r ".name // empty"}' />
+		<tab display="Save states" target="SaveStates" if='${curl -s http://127.0.0.1:1234/runningGame | jq -r ".name // empty"}' />
+		<tab display="Achievements" target="Achievements" if="${curl -s http://127.0.0.1:1234/runningGame/achievements/summary}" />
 		<tab display="Keys" target="Keys" if='${curl -s http://127.0.0.1:1234/runningGame | jq -r ".name // empty"}' />
 		<tab display="Gun" target="Gun" if="${[ -f /var/run/hippos/gun_help.png ] &amp;&amp; curl -s http://127.0.0.1:1234/runningGame | jq -r '.name // empty'}" />
+		<tab display="Performance" target="Performance" />
+		<tab display="Monitor" target="Monitor" />
 		<tab display="System" target="System" />
 		<tab display="Outputs" target="Outputs" />
 		<tab display="Record" target="Record" />
@@ -59,12 +67,6 @@
 			<text display="${hippos-handheld this-game}" refresh="2" />
 			<choice_cmd display="${hippos-handheld choices game | cut -f 1}" action="hippos-handheld this-game" action_arg="${hippos-handheld choices game | cut -f 2}" />
 		</feature>
-		<feature display="Save state">
-			<button display="Save" action="hippos-hotkeys --send save_state" afterclick="bcc_close" />
-		</feature>
-		<feature display="Load state">
-			<button display="Load" action="hippos-hotkeys --send restore_state" afterclick="bcc_close" />
-		</feature>
 		<feature display="Reset game">
 			<button_confirm display="Reset" action="hippos-hotkeys --send reset" afterclick="bcc_close" />
 		</feature>
@@ -73,6 +75,29 @@
 		</feature>
 		<feature display="Game not responding?">
 			<button_confirm display="Force quit" action="/usr/lib/hippos/hippos-close-game" afterclick="bcc_close" />
+		</feature>
+	</hgroup>
+
+	<hgroup name="SaveStates" display="Save states">
+		<feature display="Save state">
+			<button display="Save" action="hippos-hotkeys --send save_state" afterclick="bcc_close" />
+		</feature>
+		<feature display="Load last state">
+			<button display="Load" action="hippos-hotkeys --send restore_state" afterclick="bcc_close" />
+		</feature>
+		<feature>
+			<gallery display="${curl -s http://127.0.0.1:1234/runningGame/savestates}" refresh="5"
+				action="curl -sf -X POST -d {id} http://127.0.0.1:1234/runningGame/savestates/load"
+				confirm="Start the game again from this state? Progress since it was saved is lost." afterclick="bcc_close" />
+		</feature>
+	</hgroup>
+
+	<hgroup name="Achievements" display="Achievements">
+		<feature display="Progress">
+			<text display="${curl -s http://127.0.0.1:1234/runningGame/achievements/summary}" refresh="30" />
+		</feature>
+		<feature>
+			<gallery display="${curl -s http://127.0.0.1:1234/runningGame/achievements}" refresh="30" />
 		</feature>
 	</hgroup>
 
@@ -185,6 +210,87 @@
 		</feature>
 	</hgroup>
 
+	<hgroup name="Performance" display="Performance">
+		<feature display="Now">
+			<text display="${hippos-perf status}" refresh="2" />
+		</feature>
+		<feature display="Power mode on charger" if='${[ -z &quot;$(hippos-perf ingame)&quot; ] &amp;&amp; hippos-perf has battery}'>
+			<text display="${hippos-perf show acmode}" refresh="2" />
+			<choice display="High performance" action="hippos-perf set acmode highperformance" />
+			<choice display="Balanced" action="hippos-perf set acmode balanced" />
+			<choice display="Power saver" action="hippos-perf set acmode powersaver" />
+		</feature>
+		<feature display="Power mode on battery" if='${[ -z &quot;$(hippos-perf ingame)&quot; ] &amp;&amp; hippos-perf has battery}'>
+			<text display="${hippos-perf show batterymode}" refresh="2" />
+			<choice display="High performance" action="hippos-perf set batterymode highperformance" />
+			<choice display="Balanced" action="hippos-perf set batterymode balanced" />
+			<choice display="Power saver" action="hippos-perf set batterymode powersaver" />
+		</feature>
+		<feature display="Power mode" if='${[ -z &quot;$(hippos-perf ingame)&quot; ] &amp;&amp; [ -z &quot;$(hippos-perf has battery)&quot; ] &amp;&amp; echo 1}'>
+			<text display="${hippos-perf show acmode}" refresh="2" />
+			<choice display="High performance" action="hippos-perf set acmode highperformance" />
+			<choice display="Balanced" action="hippos-perf set acmode balanced" />
+			<choice display="Power saver" action="hippos-perf set acmode powersaver" />
+		</feature>
+		<feature display="Power mode for this game" if="${hippos-perf ingame}">
+			<text display="${hippos-perf show mode}" refresh="2" />
+			<choice display="Automatic" action="hippos-perf set mode default" />
+			<choice display="High performance" action="hippos-perf set mode highperformance" />
+			<choice display="Balanced" action="hippos-perf set mode balanced" />
+			<choice display="Power saver" action="hippos-perf set mode powersaver" />
+		</feature>
+		<feature display="TDP" if="${hippos-perf has tdp}">
+			<button display="-" action="hippos-perf set tdp -5" afterclick="bcc_refresh" />
+			<progressbar display="${hippos-perf get tdp}" min="10" max="120" showvalue="true" refresh="2" action_set="hippos-perf set tdp {value}" />
+			<button display="+" action="hippos-perf set tdp +5" afterclick="bcc_refresh" />
+		</feature>
+		<feature display="Platform profile" if="${hippos-perf has profile}">
+			<text display="${hippos-perf show profile}" refresh="2" />
+			<choice_cmd display="${hippos-settings get system.platformprofile.choices | tr ' ' '\n'}" action="hippos-perf set profile" action_arg="${hippos-settings get system.platformprofile.choices | tr ' ' '\n'}" />
+		</feature>
+		<feature display="Fan" if="${hippos-perf has fan}">
+			<text display="${hippos-perf show fan}" refresh="2" />
+			<choice display="Quiet" action="hippos-perf set fan quiet" />
+			<choice display="Balanced" action="hippos-perf set fan balanced" />
+			<choice display="Performance" action="hippos-perf set fan performance" />
+			<choice display="Max" action="hippos-perf set fan max" />
+		</feature>
+		<feature display="CPU limit" if="${hippos-cpu-limit choices}">
+			<text display="${hippos-cpu-limit get}" />
+			<choice_cmd display="${hippos-cpu-limit choices | cut -f 1}" action="hippos-cpu-limit set" action_arg="${hippos-cpu-limit choices | cut -f 2}" />
+		</feature>
+		<feature if="${hippos-perf ingame}">
+			<button display="Keep for this game" action="hippos-perf save game" />
+			<button display="Keep for this system" action="hippos-perf save system" />
+		</feature>
+	</hgroup>
+
+	<hgroup name="Monitor" display="Monitor">
+		<feature display="CPU">
+			<graph display="${hippos-sysstats cpu-usage}" refresh="1" history="60" />
+			<text display="${hippos-sysstats cpu-detail}" refresh="2" />
+		</feature>
+		<feature display="GPU" if="${hippos-sysstats gpu-usage}">
+			<graph display="${hippos-sysstats gpu-usage}" refresh="1" history="60" />
+			<text display="${hippos-sysstats gpu-detail}" refresh="2" />
+		</feature>
+		<feature display="Memory">
+			<graph display="${hippos-sysstats mem-usage}" refresh="1" history="60" />
+			<text display="${hippos-sysstats mem-detail}" refresh="2" />
+		</feature>
+		<feature display="Temperature" if="${hippos-sysstats cpu-temp}">
+			<graph display="${hippos-sysstats cpu-temp}" refresh="1" history="60" min="30" max="100" unit="°C" warn="80" />
+		</feature>
+		<feature display="Battery" if="${hippos-sysstats battery}">
+			<graph display="${hippos-sysstats battery}" refresh="5" history="60" warn="101" />
+			<text display="${hippos-sysstats battery-detail}" refresh="2" />
+		</feature>
+		<feature display="Network">
+			<graph display="${hippos-sysstats net-usage}" refresh="1" history="60" max="auto" unit=" KB/s" warn="-1" />
+			<text display="${hippos-sysstats net-detail}" refresh="2" />
+		</feature>
+	</hgroup>
+
 	<hgroup name="System" display="System">
 		<feature display="Touch keyboard" if="${hippos-touchscreen-detect >/dev/null &amp;&amp; echo 1}">
 			<button display="Show / hide" action="hippos-hotkeys --send onscreen-keyboard" afterclick="bcc_close" />
@@ -208,19 +314,21 @@
 		<feature display="Mute sound">
 			<switch value="${hippos-audio getSystemMute}" action_on="hippos-audio setSystemVolume mute" action_off="hippos-audio setSystemVolume unmute" refresh="2" />
 		</feature>
+		<feature display="Wi-Fi" if="${ls -d /sys/class/net/*/wireless 2>/dev/null | head -1}">
+			<switch id="wifi" value='${[ "$(nmcli radio wifi 2>/dev/null)" = enabled ] &amp;&amp; echo true}'
+				enabled='${[ "$(hippos-planemode status)" = off ] &amp;&amp; echo 1}' disabled_display="Plane mode"
+				action_on="hippos wifi on" action_off="hippos wifi off" refresh="2" />
+		</feature>
+		<feature display="Bluetooth" if="${ls -d /sys/class/bluetooth/hci* 2>/dev/null | head -1}">
+			<switch id="bluetooth" value='${bluetoothctl show 2>/dev/null | grep -q "Powered: yes" &amp;&amp; echo true}'
+				enabled='${[ "$(hippos-planemode status)" = off ] &amp;&amp; echo 1}' disabled_display="Plane mode"
+				action_on="hippos bluetooth power on" action_off="hippos bluetooth power off" refresh="2" />
+		</feature>
 		<feature display="Plane mode">
-			<switch value="${hippos-planemode status}" action_on="hippos-planemode enable" action_off="hippos-planemode disable" refresh="5" />
+			<switch value="${hippos-planemode status}" action_on="hippos-planemode enable" action_off="hippos-planemode disable" refresh="5" updateids="wifi bluetooth" />
 		</feature>
-		<feature display="Power mode">
-			<text display='${case "$(hippos-power-mode get)" in highperformance) echo "High performance" ;; balanced) echo "Balanced" ;; powersaver) echo "Power saver" ;; *) echo "Automatic" ;; esac}' refresh="2" />
-			<choice display="Automatic" action="hippos-power-mode default" />
-			<choice display="High performance" action="hippos-power-mode highperformance" />
-			<choice display="Balanced" action="hippos-power-mode balanced" />
-			<choice display="Power saver" action="hippos-power-mode powersaver" />
-		</feature>
-		<feature display="CPU limit" if="${hippos-cpu-limit choices}">
-			<text display="${hippos-cpu-limit get}" />
-			<choice_cmd display="${hippos-cpu-limit choices | cut -f 1}" action="hippos-cpu-limit set" action_arg="${hippos-cpu-limit choices | cut -f 2}" />
+		<feature display="Pause the game while this menu is open">
+			<switch value='${[ "$(hippos-settings get quickmenu.pause)" = 1 ] &amp;&amp; echo true}' action_on="hippos-settings set quickmenu.pause 1" action_off="hippos-settings del quickmenu.pause" />
 		</feature>
 		<feature display="Handheld controller" if="${hippos-handheld available &amp;&amp; echo 1}">
 			<choice_cmd display="${hippos-handheld choices controller | cut -f 1}" action="hippos-handheld set" action_arg="${hippos-handheld choices controller | cut -f 2}" />
@@ -231,7 +339,7 @@
 		<feature display="Menu screen" if='${[ "$(hippos-resolution listOutputs | wc -l)" -gt 1 ] &amp;&amp; echo 1}'>
 			<text display='${S=$(hippos-settings get quickmenu.screen); echo "${S:-Auto}"}' refresh="2" />
 			<choice display="Auto" action="hippos-settings del quickmenu.screen" afterclick="bcc_rescreen" />
-			<choice_cmd display="${hippos-resolution listOutputs}" action="hippos-settings set quickmenu.screen" afterclick="bcc_rescreen" />
+			<choice_cmd display="${hippos-resolution listOutputs}" action="hippos-settings set quickmenu.screen" action_arg="${hippos-resolution listOutputs}" afterclick="bcc_rescreen" />
 		</feature>
 		<feature display="Game not responding?">
 			<button_confirm display="Force quit" action="/usr/lib/hippos/hippos-close-game" afterclick="bcc_close" />
@@ -255,7 +363,35 @@
 		</feature>
 		<feature display="Video output" if='${curl -s http://127.0.0.1:1234/runningGame | jq -e ".name" >/dev/null &amp;&amp; exit 0; [ "$(hippos-resolution listOutputs | wc -l)" -gt 1 ] &amp;&amp; echo 1}'>
 			<text display="${hippos-resolution currentOutput}" refresh="3" />
-			<choice_cmd display="${hippos-resolution listOutputs}" action="hippos-resolution setOutput" />
+			<choice_cmd display="${hippos-resolution listOutputs}" action="hippos-resolution setOutput" action_arg="${hippos-resolution listOutputs}" />
+		</feature>
+		<feature display="Gamescope" if="${hippos-gamescope status}">
+			<text display="${hippos-gamescope status}" refresh="5" />
+		</feature>
+		<feature display="Upscale filter" if="${hippos-gamescope status}">
+			<text display="${hippos-gamescope show filter}" refresh="2" />
+			<choice display="Linear" action="hippos-gamescope set filter linear" afterclick="bcc_refresh" />
+			<choice display="Nearest" action="hippos-gamescope set filter nearest" afterclick="bcc_refresh" />
+			<choice display="FSR" action="hippos-gamescope set filter fsr" afterclick="bcc_refresh" />
+			<choice display="NIS" action="hippos-gamescope set filter nis" afterclick="bcc_refresh" />
+			<choice display="Pixel" action="hippos-gamescope set filter pixel" afterclick="bcc_refresh" />
+		</feature>
+		<feature display="Sharpness" if='${case &quot;$(hippos-gamescope get filter)&quot; in fsr|nis) echo 1 ;; esac}'>
+			<button display="-" action="hippos-gamescope set sharpness -1" afterclick="bcc_refresh" />
+			<progressbar display="${hippos-gamescope get sharpness}" min="0" max="20" refresh="2" action_set="hippos-gamescope set sharpness {value}" />
+			<button display="+" action="hippos-gamescope set sharpness +1" afterclick="bcc_refresh" />
+		</feature>
+		<feature display="Scaling" if="${hippos-gamescope status}">
+			<text display="${hippos-gamescope show scaler}" refresh="2" />
+			<choice display="Auto" action="hippos-gamescope set scaler auto" />
+			<choice display="Integer" action="hippos-gamescope set scaler integer" />
+			<choice display="Fit" action="hippos-gamescope set scaler fit" />
+			<choice display="Fill" action="hippos-gamescope set scaler fill" />
+			<choice display="Stretch" action="hippos-gamescope set scaler stretch" />
+		</feature>
+		<feature display="Frame limit" if="${hippos-gamescope status}">
+			<text display="${hippos-gamescope show fps_limit}" refresh="2" />
+			<choice_cmd display="${hippos-gamescope fps-limits | cut -f 2}" action="hippos-gamescope set fps_limit" action_arg="${hippos-gamescope fps-limits | cut -f 1}" />
 		</feature>
 	</hgroup>
 
@@ -276,6 +412,16 @@
 			<choice display="Microphone" action="hippos-record set-audio mic" />
 			<choice display="No audio" action="hippos-record set-audio none" />
 		</feature>
+		<feature display="Length">
+			<text display='${D=$(hippos-record get-duration); if [ "$D" = 0 ]; then echo "Until stopped"; elif [ $((D % 60)) = 0 ]; then echo "$((D / 60)) min"; else echo "$D s"; fi}' refresh="2" />
+			<choice display="Until stopped" action="hippos-record set-duration 0" />
+			<choice display="30 seconds" action="hippos-record set-duration 30" />
+			<choice display="1 minute" action="hippos-record set-duration 60" />
+			<choice display="2 minutes" action="hippos-record set-duration 120" />
+			<choice display="5 minutes" action="hippos-record set-duration 300" />
+			<choice display="10 minutes" action="hippos-record set-duration 600" />
+			<choice display="30 minutes" action="hippos-record set-duration 1800" />
+		</feature>
 		<feature display="Record all screens" if='${[ "$(hippos-resolution listOutputs | wc -l)" -gt 1 ] &amp;&amp; echo 1}'>
 			<switch value="${hippos-record get-all}" action_on="hippos-record set-all true" action_off="hippos-record set-all false" />
 		</feature>
@@ -286,6 +432,15 @@
 			<choice display="After 2 seconds" action='echo 2 > "$XDG_RUNTIME_DIR/quickmenu-screenshot-delay"' />
 			<choice display="After 5 seconds" action='echo 5 > "$XDG_RUNTIME_DIR/quickmenu-screenshot-delay"' />
 			<choice display="After 10 seconds" action='echo 10 > "$XDG_RUNTIME_DIR/quickmenu-screenshot-delay"' />
+		</feature>
+		<feature display="Last recording" if="${hippos-record last-file}">
+			<text display="${hippos-record last-file}" refresh="5" />
+		</feature>
+		<feature display="Last screenshot" if="${ls -t /userdata/screenshots/screenshot-* 2>/dev/null | head -1}">
+			<text display="${ls -t /userdata/screenshots/screenshot-* 2>/dev/null | head -1 | sed 's#.*/##'}" refresh="5" />
+		</feature>
+		<feature display="Free space">
+			<text display="${df -h /userdata | awk 'NR==2 {print $4}'}" refresh="10" />
 		</feature>
 	</hgroup>
 

@@ -140,7 +140,7 @@ apply_percent() {
 }
 
 save_limits() {
-    [[ -n "$(setting system.cpu.tdp)" ]] || return 0
+    [[ -n "$(setting system.cpu.tdp)" && ! -f "${SAVED_LIMITS}" ]] || return 0
     local stapm fast slow
     stapm="$(read_limit_mw "STAPM LIMIT")"
     fast="$(read_limit_mw "PPT LIMIT FAST")"

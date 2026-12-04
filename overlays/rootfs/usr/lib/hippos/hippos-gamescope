@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Usage: hippos-gamescope status | fps-limits | get <setting> | show <setting> | set <setting> <value>
+# Settings: filter (linear|nearest|fsr|nis|pixel), scaler (auto|integer|fit|fill|stretch),
+#           sharpness (0-20, +n/-n), fps_limit (0 = off).
+# Changes last until the game ends. Exits 1 when no gamescope is running.
+
+PID="$(pgrep -nx -u "$(id -u)" gamescope)" || exit 1
+FILTERS=(linear nearest fsr nis pixel)
+SCALERS=(auto integer fit fill stretch)
+MAX_SHARPNESS=20
+
+declare -A ATOMS=(
+    [filter]=GAMESCOPE_NEW_SCALING_FILTER
+    [scaler]=GAMESCOPE_NEW_SCALING_SCALER
+    [sharpness]=GAMESCOPE_SHARPNESS
+    [fps_limit]=GAMESCOPE_FPS_LIMIT
+)
+
+nested_display() {
+    local child
+    for child in $(pgrep -P "${PID}"); do
+        [[ "$(cat "/proc/${child}/comm" 2>/dev/null)" == Xwayland ]] && continue
+        tr '\0' '\n' < "/proc/${child}/environ" 2>/dev/null | sed -n 's/^DISPLAY=//p' | head -1 | grep . && return 0
+    done
+    return 1
+}
+
+GAMESCOPE_DISPLAY="$(nested_display)"
+
+launch_arg() {
+    tr '\0' '\n' < "/proc/${PID}/cmdline" | awk -v short="$1" -v long="$2" '
+        $0 == "--" { exit }
+        found { print; exit }
+        $0 == short || $0 == long { found = 1 }'
+}
+
+atom() {
+    [[ -n "${GAMESCOPE_DISPLAY}" ]] || return 1
+    xprop -display "${GAMESCOPE_DISPLAY}" -root "${ATOMS[$1]}" 2>/dev/null | sed -n 's/.* = \([0-9]*\)$/\1/p'
+}
+
+set_atom() {
+    [[ -n "${GAMESCOPE_DISPLAY}" ]] || return 1
+    xprop -display "${GAMESCOPE_DISPLAY}" -root -f "${ATOMS[$1]}" 32c -set "${ATOMS[$1]}" "$2"
+}
+
+index_of() {
+    local name="$1" i
+    shift
+    for (( i = 1; i <= $#; i++ )); do
+        [[ "${!i}" == "${name}" ]] && { echo $(( i - 1 )); return 0; }
+    done
+    return 1
+}
+
+raw() {
+    local value
+    value="$(atom "$1")"
+    if [[ -n "${value}" ]]; then
+        case "$1" in
+            filter) value="${FILTERS[value]}" ;;
+            scaler) value="${SCALERS[value]}" ;;
+        esac
+    else
+        case "$1" in
+            filter)    value="$(launch_arg -F --filter)" ;;
+            scaler)    value="$(launch_arg -S --scaler)" ;;
+            sharpness) value="$(launch_arg --sharpness --fsr-sharpness)" ;;
+            fps_limit) value="$(launch_arg --framerate-limit --framerate-limit)" ;;
+        esac
+    fi
+    if [[ -z "${value}" ]]; then
+        case "$1" in
+            filter)    value=linear ;;
+            scaler)    value=auto ;;
+            sharpness) value=2 ;;
+            fps_limit) value=0 ;;
+        esac
+    fi
+    echo "${value}"
+}
+
+get() {
+    if [[ "$1" == sharpness ]]; then
+        echo $(( MAX_SHARPNESS - $(raw sharpness) ))
+    else
+        raw "$1"
+    fi
+}
+
+refresh_rate() {
+    hippos-resolution refreshRate 2>/dev/null | cut -d. -f1
+}
+
+case "${1:-}" in
+    status)
+        refresh="$(refresh_rate)"
+        echo "$(launch_arg -w --nested-width)x$(launch_arg -h --nested-height) → $(launch_arg -W --output-width)x$(launch_arg -H --output-height)${refresh:+ @ ${refresh} Hz}"
+        ;;
+    fps-limits)
+        refresh="$(refresh_rate)"
+        printf '0\tOff\n'
+        for divisor in 8 7 6 5 4 3 2 1; do
+            [[ -n "${refresh}" ]] && (( refresh % divisor == 0 && refresh / divisor >= 15 )) \
+                && printf '%s\t%s\n' $(( refresh / divisor )) $(( refresh / divisor ))
+        done
+        ;;
+    get)
+        get "$2"
+        ;;
+    show)
+        value="$(get "$2")"
+        case "$2:${value}" in
+            fps_limit:0)           echo "Off" ;;
+            filter:fsr|filter:nis) echo "${value^^}" ;;
+            filter:*|scaler:*)     echo "${value^}" ;;
+            *)                     echo "${value}" ;;
+        esac
+        ;;
+    set)
+        value="$3"
+        case "$2" in
+            filter)    value="$(index_of "${value}" "${FILTERS[@]}")" ;;
+            scaler)    value="$(index_of "${value}" "${SCALERS[@]}")" ;;
+            sharpness)
+                [[ "${value}" == [+-]* ]] && value=$(( $(get sharpness) ${value} ))
+                value=$(( MAX_SHARPNESS - (value < 0 ? 0 : value > MAX_SHARPNESS ? MAX_SHARPNESS : value) ))
+                ;;
+            fps_limit) [[ "${value}" =~ ^[0-9]+$ ]] ;;
+            *)         false ;;
+        esac || exit 1
+        set_atom "$2" "${value}"
+        ;;
+    *)
+        sed -n '2,5s/^# //p' "$0" >&2
+        exit 2
+        ;;
+esac

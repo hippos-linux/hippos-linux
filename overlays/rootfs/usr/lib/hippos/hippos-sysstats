@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Usage: hippos-sysstats cpu-usage | cpu-temp | gpu-usage | gpu-temp
-# Usage is a percentage, temperature is whole °C. Prints nothing when the value is unavailable.
+# Usage: hippos-sysstats cpu-usage | cpu-temp | cpu-detail | gpu-usage | gpu-temp | gpu-detail
+#                        mem-usage | mem-detail | net-usage | net-detail | battery | battery-detail
+# Usage is a percentage, temperature is whole °C, net-usage is KB/s. Prints nothing when the value is unavailable.
 
 CPU_SENSORS="k10temp zenpower coretemp cpu_thermal"
 
@@ -67,10 +68,115 @@ gpu_temp() {
     nvidia_query temperature.gpu
 }
 
+joined() {
+    local part out=""
+    for part in "$@"; do
+        [[ -n "${part}" ]] && out="${out:+${out} · }${part}"
+    done
+    echo "${out}"
+}
+
+cpu_detail() {
+    local khz temp
+    khz="$(sort -n /sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq 2>/dev/null | tail -1)"
+    temp="$(cpu_temp)"
+    joined "${khz:+$(( khz / 1000 )) MHz}" "${temp:+${temp}°C}"
+}
+
+gpu_detail() {
+    local card mhz="" temp
+    card="$(amd_gpu)"
+    if [[ -n "${card}" ]]; then
+        mhz="$(sed -n 's/^[0-9]*: \([0-9]*\)Mhz \*$/\1/p' "${card}/pp_dpm_sclk" 2>/dev/null)"
+    else
+        mhz="$(nvidia_query clocks.gr)"
+    fi
+    temp="$(gpu_temp)"
+    joined "${mhz:+${mhz} MHz}" "${temp:+${temp}°C}"
+}
+
+mem_usage() {
+    awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { if (t) printf "%d\n", 100 * (t - a) / t }' /proc/meminfo
+}
+
+mem_detail() {
+    awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { if (t) printf "%.1f / %.1f GB\n", (t - a) / 1048576, t / 1048576 }' /proc/meminfo
+}
+
+net_rates() {
+    local state="${XDG_RUNTIME_DIR:-/tmp}/hippos-sysstats-$1" now rx=0 tx=0 dev p_now p_rx p_tx
+    now="$(date +%s%N)"
+    for dev in /sys/class/net/*; do
+        [[ "${dev##*/}" == lo || ! -e "${dev}/device" ]] && continue
+        rx=$(( rx + $(cat "${dev}/statistics/rx_bytes") ))
+        tx=$(( tx + $(cat "${dev}/statistics/tx_bytes") ))
+    done
+    if [[ -r "${state}" ]]; then
+        read -r p_now p_rx p_tx < "${state}"
+    else
+        p_now="${now}" p_rx="${rx}" p_tx="${tx}"
+    fi
+    echo "${now} ${rx} ${tx}" > "${state}"
+    local ms=$(( (now - p_now) / 1000000 ))
+    (( ms > 0 )) || { echo "0 0"; return; }
+    echo "$(( (rx - p_rx) * 1000 / ms / 1024 )) $(( (tx - p_tx) * 1000 / ms / 1024 ))"
+}
+
+net_usage() {
+    local down up
+    read -r down up <<< "$(net_rates net-usage)"
+    echo $(( down + up ))
+}
+
+net_detail() {
+    local down up
+    read -r down up <<< "$(net_rates net-detail)"
+    echo "↓ ${down} KB/s · ↑ ${up} KB/s"
+}
+
+battery_supply() {
+    local supply
+    for supply in /sys/class/power_supply/*; do
+        [[ "$(cat "${supply}/type" 2>/dev/null)" == Battery ]] || continue
+        [[ "$(cat "${supply}/scope" 2>/dev/null)" == Device ]] && continue
+        [[ -r "${supply}/capacity" ]] && { echo "${supply}"; return; }
+    done
+}
+
+battery_time() {
+    local supply="$1" status="$2" now full rate minutes
+    rate="$(cat "${supply}/power_now" 2>/dev/null || cat "${supply}/current_now" 2>/dev/null)"
+    now="$(cat "${supply}/energy_now" 2>/dev/null || cat "${supply}/charge_now" 2>/dev/null)"
+    full="$(cat "${supply}/energy_full" 2>/dev/null || cat "${supply}/charge_full" 2>/dev/null)"
+    [[ -n "${rate}" && -n "${now}" && -n "${full}" ]] && (( rate > 0 )) || return
+    case "${status}" in
+        Discharging) minutes=$(( now * 60 / rate )) ;;
+        Charging)    minutes=$(( (full - now) * 60 / rate )) ;;
+        *)           return ;;
+    esac
+    (( minutes / 60 > 0 )) && echo "$(( minutes / 60 )) h $(( minutes % 60 )) min left" || echo "${minutes} min left"
+}
+
+battery_detail() {
+    local supply status
+    supply="$(battery_supply)"
+    [[ -n "${supply}" ]] || return
+    status="$(cat "${supply}/status" 2>/dev/null)"
+    joined "${status/Not charging/Plugged in}" "$(battery_time "${supply}" "${status}")"
+}
+
 case "${1:-}" in
-    cpu-usage) cpu_usage ;;
-    cpu-temp)  cpu_temp ;;
-    gpu-usage) gpu_usage ;;
-    gpu-temp)  gpu_temp ;;
-    *)         sed -n '2,3s/^# //p' "$0" >&2; exit 2 ;;
+    cpu-usage)      cpu_usage ;;
+    cpu-temp)       cpu_temp ;;
+    cpu-detail)     cpu_detail ;;
+    gpu-usage)      gpu_usage ;;
+    gpu-temp)       gpu_temp ;;
+    gpu-detail)     gpu_detail ;;
+    mem-usage)      mem_usage ;;
+    mem-detail)     mem_detail ;;
+    net-usage)      net_usage ;;
+    net-detail)     net_detail ;;
+    battery)        supply="$(battery_supply)"; [[ -n "${supply}" ]] && cat "${supply}/capacity" ;;
+    battery-detail) battery_detail ;;
+    *)              sed -n '2,4s/^# //p' "$0" >&2; exit 2 ;;
 esac

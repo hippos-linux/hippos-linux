@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import os
-from dataclasses import replace
+import shutil
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional
 from libretro_cores import REPLACED_CORES, core_file_names
@@ -67,9 +68,14 @@ def launch_libretro(ctx: LaunchContext) -> int:
     ]
     if ra_game_cfg is not None:
         cmd += ['--appendconfig', str(ra_game_cfg)]
+    content = ctx.rom
     if ctx.rom.suffix != LAUNCH_FILE_SUFFIX:
         program = _dos_folder_program(ctx.rom) if ctx.core.startswith('dosbox') and ctx.rom.is_dir() else None
-        cmd.append(str(program or ctx.rom))
+        content = Path(program) if program else ctx.rom
+        cmd.append(str(content))
+    entry_state = _stage_entry_state(ctx, content)
+    if entry_state is not None:
+        cmd[1:1] = ['--entryslot', ctx.state_slot]
     _log.info("Launching: %s", ' '.join(cmd))
 
     env = _build_game_env(conf, ctx)
@@ -78,6 +84,8 @@ def launch_libretro(ctx: LaunchContext) -> int:
     finally:
         if ra_game_cfg is not None:
             ra_game_cfg.unlink(missing_ok=True)
+        if entry_state is not None:
+            entry_state.restore()
     return result.returncode
 
 RA_CONFIG_DIR = CONFIGS / 'retroarch'
@@ -226,6 +234,31 @@ def _set_complex_device_types(
 
     elif system in ('wii', 'gamecube'):
         cfg.set('input_libretro_device_p1', f'"{conf.get("controller1_wii", "1")}"')
+
+@dataclass
+class _EntryState:
+    path: Path
+    previous: Optional[Path]
+
+    def restore(self) -> None:
+        self.path.unlink(missing_ok=True)
+        if self.previous is not None:
+            self.previous.replace(self.path)
+
+def _stage_entry_state(ctx: LaunchContext, content: Path) -> Optional[_EntryState]:
+    if not ctx.state_slot or not ctx.state_filename or ctx.state_filename.endswith('.auto'):
+        return None
+    chosen = Path(ctx.state_filename)
+    if not chosen.is_file():
+        _log.warning("Save state %s not found, starting normally", chosen)
+        return None
+    entry = SAVES / ctx.system / f'{content.stem}.state{ctx.state_slot}.entry'
+    previous = None
+    if entry.exists():
+        previous = entry.with_name(entry.name + '.bak')
+        entry.replace(previous)
+    shutil.copyfile(chosen, entry)
+    return _EntryState(entry, previous)
 
 def _retroarch_netplay_args(netplay: NetplaySession) -> list[str]:
     if not netplay.active:
@@ -537,8 +570,15 @@ def _write_retroarch_config(controllers: list[ControllerInfo], ctx: Optional[Lau
     cfg.set('log_to_file',              '"true"')
     cfg.set('log_dir',                  f'"{USERDATA / "system" / "logs"}"')
     cfg.set('log_to_file_timestamp',    '"false"')
-    cfg.set('savestate_auto_save',      '"true"' if _conf_bool(conf, 'global.autosave') else '"false"')
-    cfg.set('savestate_auto_load',      '"true"' if _conf_bool(conf, 'global.autosave') else '"false"')
+    autosave = _conf_bool(conf, 'global.autosave')
+    cfg.set('savestate_auto_save',      '"true"' if autosave else '"false"')
+    autoload = autosave
+    if ctx is not None and ctx.autosave in ('0', '1'):
+        autoload = ctx.autosave == '1'
+    if ctx is not None and ctx.state_filename.endswith('.auto'):
+        autoload = True
+    cfg.set('savestate_auto_load',      '"true"' if autoload else '"false"')
+    cfg.set('state_slot', f'"{ctx.state_slot if ctx is not None and ctx.state_slot else 0}"')
 
     cheevos = _conf_bool(conf, 'global.retroachievements')
     cfg.set('cheevos_enable', '"true"' if cheevos else '"false"')

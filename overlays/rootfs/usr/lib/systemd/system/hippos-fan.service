@@ -1,0 +1,12 @@
+[Unit]
+Description=HippOS fan profile
+After=hippos-migrate.service hippos-hardware-init.service
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/hippos/hippos-fan run
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

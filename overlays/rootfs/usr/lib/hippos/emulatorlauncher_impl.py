@@ -450,6 +450,9 @@ def _launch(args: argparse.Namespace) -> int:
             lightgun=args.lightgun,
             wheel=args.wheel,
             controllers=_build_controllers(args),
+            state_slot=args.state_slot or '',
+            state_filename=args.state_filename or '',
+            autosave=args.autosave or '',
         )
         ctx.rom         = _resolve_mergerfs_path(ctx.rom)
         ctx.game_wheel  = _load_game_wheel_metadata(ctx.gameinfoxml)

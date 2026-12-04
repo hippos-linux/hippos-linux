@@ -3,6 +3,8 @@
 #        hippos-record get-quality | set-quality ultra|high|mid|low
 #        hippos-record get-audio | set-audio auto|mic|none
 #        hippos-record get-all | set-all true|false
+#        hippos-record get-duration | set-duration <seconds, 0 = until stopped>
+#        hippos-record last-file
 # Recordings are saved in /userdata/recordings.
 
 export DISPLAY="${DISPLAY:-:0}"
@@ -40,7 +42,7 @@ vaapi_device() {
 start() {
     is_running && return 0
     mkdir -p "${OUTPUT_DIR}" "$(dirname "${LOG_FILE}")"
-    local area size offset fps crf scale audio=() video=() device
+    local area size offset fps crf scale audio=() video=() limit=() device duration
     area="$(capture_area)"
     [[ -n "${area}" ]] || area="$(xdpyinfo | awk '/dimensions:/ { print $2 "+0,0"; exit }')"
     size="${area%%+*}"; offset="${area#*+}"
@@ -61,8 +63,10 @@ start() {
         video=(-vf "scale=iw/${scale}:ih/${scale}" -c:v libx264 -preset ultrafast -crf "${crf}" -pix_fmt yuv420p)
     fi
     [[ ${#audio[@]} -gt 0 ]] && video+=(-c:a aac -b:a 160k)
+    duration="$(setting duration 0)"
+    (( duration > 0 )) && limit=(-t "${duration}")
     ffmpeg -nostdin -y -f x11grab -framerate "${fps}" -video_size "${size}" -i "${DISPLAY}+${offset}" "${audio[@]}" \
-        "${video[@]}" "${OUTPUT_DIR}/recording-$(date +%Y%m%d-%H%M%S).mkv" >>"${LOG_FILE}" 2>&1 &
+        "${video[@]}" "${limit[@]}" "${OUTPUT_DIR}/recording-$(date +%Y%m%d-%H%M%S).mkv" >>"${LOG_FILE}" 2>&1 &
     echo $! >"${PID_FILE}"
 }
 
@@ -89,5 +93,8 @@ case "${1:-}" in
     set-audio)    hippos-settings set record.audio "$2" ;;
     get-all)      setting all false ;;
     set-all)      hippos-settings set record.all "$2" ;;
-    *)            sed -n '2,6s/^# //p' "$0" >&2; exit 2 ;;
+    get-duration) setting duration 0 ;;
+    set-duration) hippos-settings set record.duration "$2" ;;
+    last-file)    ls -t "${OUTPUT_DIR}"/recording-*.mkv 2>/dev/null | head -1 | sed 's#.*/##' ;;
+    *)            sed -n '2,8s/^# //p' "$0" >&2; exit 2 ;;
 esac

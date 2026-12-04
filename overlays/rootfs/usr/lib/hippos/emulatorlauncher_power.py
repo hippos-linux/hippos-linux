@@ -10,6 +10,8 @@ from emulatorlauncher_shared import _conf_value, _game_setting, _log
 
 _POWER_MODE_TOOL = '/usr/lib/hippos/hippos-power-mode'
 _TDP_TOOL = '/usr/lib/hippos/hippos-tdp'
+_FAN_TOOL = '/usr/lib/hippos/hippos-fan'
+_PERF_TOOL = '/usr/lib/hippos/hippos-perf'
 
 _PROFILE_SETTLE_SECONDS = 2
 
@@ -48,6 +50,10 @@ def game_power_settings(conf: dict[str, str], system: str, rom: Path) -> Iterato
         if not profile_changed:
             _log.info("Platform profile %s not applied (unsupported or already active)", profile)
 
+    fan_profile = _game_setting(conf, system, rom, 'fanprofile')
+    if fan_profile:
+        _run_tool(_FAN_TOOL, 'set', fan_profile)
+
     tdp_thread: threading.Thread | None = None
     if tdp:
         settle = str(_PROFILE_SETTLE_SECONDS if profile_changed else 0)
@@ -61,13 +67,16 @@ def game_power_settings(conf: dict[str, str], system: str, rom: Path) -> Iterato
         if tdp_thread is not None:
             tdp_thread.join()
 
+        _run_tool(_PERF_TOOL, 'end-game')
+
         if profile_changed:
             restore_profile = _conf_value(conf, 'global.platformprofile', '') or previous_profile
             if restore_profile:
                 _run_tool(_TDP_TOOL, 'profile', restore_profile)
+        if fan_profile or profile_changed:
+            _run_tool(_FAN_TOOL, 'apply')
 
-        if tdp_thread is not None or profile_changed:
-            _run_detached(_TDP_TOOL, 'restore', str(_PROFILE_SETTLE_SECONDS if profile_changed else 0))
+        _run_detached(_TDP_TOOL, 'restore', str(_PROFILE_SETTLE_SECONDS))
 
         if power_mode != 'default':
             _run_tool(_POWER_MODE_TOOL, 'default')

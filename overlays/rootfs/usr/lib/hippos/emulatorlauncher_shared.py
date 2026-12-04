@@ -105,6 +105,9 @@ class LaunchContext:
     bezel:         Optional[Path] = None
     netplay:       NetplaySession = field(default_factory=NetplaySession)
     monitor:       int = -1
+    state_slot:    str = ''
+    state_filename: str = ''
+    autosave:      str = ''
 
     @property
     def netplay_mode(self) -> str:
