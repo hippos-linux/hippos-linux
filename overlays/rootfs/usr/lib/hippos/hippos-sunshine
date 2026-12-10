@@ -3,8 +3,16 @@
 command -v sunshine >/dev/null || { echo "hippos-sunshine: sunshine is not installed" >&2; exit 1; }
 
 systemctl --user import-environment DISPLAY XAUTHORITY WAYLAND_DISPLAY XDG_RUNTIME_DIR 2>/dev/null
-systemctl --user add-wants default.target sunshine.service >/dev/null 2>&1
-systemctl --user start sunshine.service
+
+# Ask the package which user unit it ships instead of hard-coding a name: LizardByte's is
+# app-dev.lizardbyte.app.Sunshine.service, and sunshine.service is only an Alias= that systemd
+# creates on enable, so it doesn't exist after a plain install.
+unit=$(dpkg-query -L sunshine 2>/dev/null | sed -n 's|^/usr/lib/systemd/user/\([^/]*\.service\)$|\1|p' | head -n1)
+: "${unit:=sunshine.service}"
+systemctl --user cat "${unit}" >/dev/null 2>&1 || { echo "hippos-sunshine: no Sunshine user service found" >&2; exit 1; }
+
+systemctl --user add-wants default.target "${unit}" >/dev/null 2>&1
+systemctl --user start "${unit}" || { echo "hippos-sunshine: could not start ${unit}" >&2; exit 1; }
 
 python3 -c 'import sys; sys.path.insert(0, "/usr/lib/hippos"); import hippos_webapps; hippos_webapps.ensure_chromium()' || exit 1
 
