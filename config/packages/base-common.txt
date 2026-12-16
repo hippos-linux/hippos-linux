@@ -67,9 +67,11 @@ gnupg
 btrfs-progs
 btrfs-compsize
 cloud-guest-utils
+dosfstools
 e2fsprogs
 exfatprogs
 ntfs-3g
+parted
 pv
 mergerfs
 fuse3
