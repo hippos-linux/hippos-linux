@@ -1,7 +1,8 @@
 # Source this from an emulator build.sh once the source is in ${SRC}.
 # Set NAME, SRC, BUILT_BIN (the binary CMake produces), STAGED_BIN (the staged
 # binary name), VERSION and DOC_FILES (array of files under ${SRC} to install as
-# docs) before sourcing.
+# docs) before sourcing. Set CPUINFO, DISCORD_RPC, SHADERC, SOUNDTOUCH or
+# SPIRV_CROSS to override a dependency pin.
 
 ARTIFACT_ROOT="${ARTIFACT_ROOT:-/artifacts}"
 WORK_ROOT="${WORK_ROOT:-/work/work/emulators}"
@@ -10,11 +11,11 @@ DEPS_SRC="${WORK_ROOT}/${NAME}/deps-src"
 DEPS_PREFIX="${WORK_ROOT}/${NAME}/deps-${ARCH}"
 STAGING="${ARTIFACT_ROOT}/emulators/${NAME}"
 
-CPUINFO=7524ad504fdcfcf75a18a133da6abd75c5d48053
-DISCORD_RPC=144f3a3f1209994d8d9e8a87964a989cb9911c1e
-SHADERC=feb2460bf3a504d67011246edeb810c45ea58826
-SOUNDTOUCH=463ade388f3a51da078dc9ed062bf28e4ba29da7
-SPIRV_CROSS=vulkan-sdk-1.3.290.0
+: "${CPUINFO:=7524ad504fdcfcf75a18a133da6abd75c5d48053}"
+: "${DISCORD_RPC:=144f3a3f1209994d8d9e8a87964a989cb9911c1e}"
+: "${SHADERC:=feb2460bf3a504d67011246edeb810c45ea58826}"
+: "${SOUNDTOUCH:=463ade388f3a51da078dc9ed062bf28e4ba29da7}"
+: "${SPIRV_CROSS:=vulkan-sdk-1.3.290.0}"
 
 fetch_stenzek_dep() {
     local project="$1" commit="$2" dest="${DEPS_SRC}/$1-$2"
