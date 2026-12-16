@@ -42,6 +42,7 @@ KERNEL_VARIANT_STATE = "/var/lib/hippos/kernel-variant"
 UPGRADE_COMMAND   = "/usr/lib/hippos/hippos-upgrade"
 NOTIFYING_CMDS    = {"apply", "notify-available", "update-emulator", "update-frontend", "update-kernel", "apply-patches"}
 LOCK_FILE         = "/run/lock/hippos-upgrade.lock"
+CLOCK_SYNCED_FLAG = "/run/systemd/timesync/synchronized"
 KERNEL_SNAPSHOT_PREFIX = "@rootfs-kernel-"
 LOG_FILE          = "/userdata/system/logs/upgrade.log"
 PATCHES_STATE_FILE = "/userdata/system/applied-patches.json"
@@ -143,6 +144,15 @@ def fetch_manifest(channel):
     sources = [[DEV_MANIFEST_URL], MANIFEST_URLS] if channel == "dev" else [MANIFEST_URLS]
     manifests = [manifest for manifest in map(_fetch_first_manifest, sources) if manifest]
     return max(manifests, key=lambda m: ver_tuple(m.get("version", "0.0.0")), default=None)
+
+def require_manifest():
+    manifest = fetch_manifest(get_channel())
+    if manifest:
+        return manifest
+    if not os.path.exists(CLOCK_SYNCED_FLAG):
+        die("Waiting for the clock to sync with network time, so the update server "
+            "can't be checked yet. Try again in a minute")
+    die("Could not fetch update manifest — check network")
 
 def _fetch_first_manifest(urls):
     for url in urls:
@@ -533,7 +543,7 @@ RPI_TRYBOOT_PREFIX = "os_prefix=try/"
 RPI_FIRMWARE_PATTERNS = ("start4*.elf", "fixup4*.dat")
 UBOOT_SCRIPTS = (os.path.join(EFI_MOUNT, "boot.ini"), os.path.join(EFI_MOUNT, "boot.scr"))
 UBOOT_TRYBOOT_USED = os.path.join(EFI_MOUNT, "tryboot.used")
-UBOOT_DTB_GLOBS = {"rk3326": "rockchip/rk3326*.dtb", "rk3566": "rockchip/rk3566*.dtb"}
+UBOOT_DTB_GLOBS = {"rk3326": ("rockchip/rk3326*.dtb",), "rk3566": ("rockchip/rk3566*.dtb", "rockchip/rk3568*.dtb")}
 SYSTEMD_REBOOT_PARAM = "/run/systemd/reboot-param"
 
 def boot_firmware():
@@ -575,7 +585,8 @@ def _copy_uboot_device_trees(kernel_lib, boot_dir):
     platform_id = platform.freedesktop_os_release().get("VARIANT_ID", "")
     if platform_id not in UBOOT_DTB_GLOBS:
         die(f"No device tree list for platform '{platform_id}' in /etc/os-release")
-    sources = sorted(glob.glob(os.path.join(kernel_lib, UBOOT_DTB_GLOBS[platform_id])))
+    sources = [source for pattern in UBOOT_DTB_GLOBS[platform_id]
+               for source in sorted(glob.glob(os.path.join(kernel_lib, pattern)))]
     shipped = {os.path.basename(source).lower() for source in sources}
     dtbs = os.path.join(boot_dir, "dtbs")
     custom = {}
@@ -967,9 +978,7 @@ def available_updates(manifest):
     return updates
 
 def fetch_available_updates():
-    manifest = fetch_manifest(get_channel())
-    if not manifest:
-        die("Could not fetch manifest")
+    manifest = require_manifest()
     return available_updates(manifest)
 
 def cmd_list_updates(kind):
@@ -1193,9 +1202,7 @@ def cmd_apply():
     log("Fetching manifest...")
     notifier.show("Checking for HippOS updates", f"Installed: {cur}")
 
-    manifest = fetch_manifest(channel)
-    if not manifest:
-        die("Could not fetch update manifest — check network")
+    manifest = require_manifest()
 
     remote = manifest.get("version", "0.0.0")
     if ver_tuple(remote) <= ver_tuple(cur):
@@ -1327,9 +1334,7 @@ def installed_kernel_version():
 
 def cmd_update_kernel():
     require_no_pending_update()
-    manifest = fetch_manifest(get_channel())
-    if not manifest:
-        die("Could not fetch manifest")
+    manifest = require_manifest()
 
     kernel_info = manifest.get("payloads", {}).get("kernel", {})
     if not kernel_info:
@@ -1489,9 +1494,7 @@ def prune_removed_emulators(manifest):
             shutil.rmtree(path, ignore_errors=True)
 
 def cmd_update_emulator(name, force=False):
-    manifest = fetch_manifest(get_channel())
-    if not manifest:
-        die("Could not fetch manifest")
+    manifest = require_manifest()
 
     emulators = manifest_emulators(manifest)
     if name not in emulators:
@@ -1580,9 +1583,7 @@ def update_emulators(manifest):
     return list(pending), failed
 
 def cmd_update_all_emulators():
-    manifest = fetch_manifest(get_channel())
-    if not manifest:
-        die("Could not fetch manifest")
+    manifest = require_manifest()
     pending, failed = update_emulators(manifest)
     if failed:
         die(f"Could not update {', '.join(failed)} ({len(pending) - len(failed)} of {len(pending)} updated)")
@@ -1591,9 +1592,7 @@ def cmd_update_all_emulators():
         notifier.show("Emulators updated", ", ".join(pending))
 
 def cmd_update_frontend(name):
-    manifest = fetch_manifest(get_channel())
-    if not manifest:
-        die("Could not fetch manifest")
+    manifest = require_manifest()
 
     frontends = manifest.get("payloads", {}).get("frontend", {})
     if name not in frontends:
@@ -1650,9 +1649,7 @@ def manifest_patches(manifest):
     return [p for p in manifest.get("payloads", {}).get("patches", []) if p.get("version") == version]
 
 def cmd_apply_patches():
-    manifest = fetch_manifest(get_channel())
-    if not manifest:
-        die("Could not fetch manifest — check network")
+    manifest = require_manifest()
     patches = manifest_patches(manifest)
     if not patches:
         log(f"No patches for {current_version()} in manifest")
