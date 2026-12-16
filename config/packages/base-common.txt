@@ -74,6 +74,7 @@ pv
 mergerfs
 fuse3
 squashfuse
+squashfs-tools
 libfuse2t64
 rsync
 udisks2
@@ -158,6 +159,7 @@ bluez
 blueman
 
 # Controllers
+acl
 joystick
 
 # HHD (Handheld Daemon) runtime dependencies

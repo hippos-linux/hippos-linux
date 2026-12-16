@@ -154,16 +154,12 @@ if version_lt "$APPLIED" "0.7.1" && [[ ! -e "$PORTMASTER_DIR" ]]; then
     /usr/lib/hippos/hippos-portmaster-install
 fi
 
-portmaster_has_empty_files() {
-    comm -12 \
-        <(find "$PORTMASTER_DIR" -type f -empty -printf 'PortMaster/%P\n' | sort) \
-        <(unzip -Zl /usr/share/hippos/portmaster/PortMaster.zip | awk '/^-/ && $4 > 0 {sub(/^([^ ]+ +){9}/, ""); print}' | sort) \
-        | grep -q .
-}
-
-if version_lt "$APPLIED" "0.7.7" && [[ -d "$PORTMASTER_DIR" ]] && portmaster_has_empty_files; then
-    log "0.7.7: PortMaster's install is incomplete, unpacking it again"
-    /usr/lib/hippos/hippos-portmaster-install
+if version_lt "$APPLIED" "0.7.7" && [[ -d "$PORTMASTER_DIR" ]]; then
+    log "0.7.7: PortMaster is unpacked again; it patches the Weston runtime for HippOS"
+    weston_runtime="$PORTMASTER_DIR/libs/weston_pkg_0.2.squashfs"
+    if /usr/lib/hippos/hippos-portmaster-install && [[ -f "$weston_runtime" ]] && unsquashfs -cat "$weston_runtime" westonwrap.sh | grep -xF 'if [[ "$CFW_NAME" = "ROCKNIX" ]]; then' >/dev/null; then
+        rm "$weston_runtime"
+    fi
 fi
 
 if version_lt "$APPLIED" "0.7.1" && [[ -d /userdata/Desktop ]]; then

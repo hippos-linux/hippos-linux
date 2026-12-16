@@ -575,11 +575,22 @@ def _copy_uboot_device_trees(kernel_lib, boot_dir):
     platform_id = platform.freedesktop_os_release().get("VARIANT_ID", "")
     if platform_id not in UBOOT_DTB_GLOBS:
         die(f"No device tree list for platform '{platform_id}' in /etc/os-release")
+    sources = sorted(glob.glob(os.path.join(kernel_lib, UBOOT_DTB_GLOBS[platform_id])))
+    shipped = {os.path.basename(source).lower() for source in sources}
     dtbs = os.path.join(boot_dir, "dtbs")
+    custom = {}
+    for existing in (os.path.join(FIRMWARE_CURRENT_DIR, "dtbs"), dtbs):
+        for path in glob.glob(os.path.join(existing, "*.dtb")):
+            if os.path.basename(path).lower() not in shipped:
+                with open(path, "rb") as fh:
+                    custom[os.path.basename(path)] = fh.read()
     shutil.rmtree(dtbs, ignore_errors=True)
     os.makedirs(dtbs)
-    for source in sorted(glob.glob(os.path.join(kernel_lib, UBOOT_DTB_GLOBS[platform_id]))):
+    for source in sources:
         shutil.copyfile(source, os.path.join(dtbs, os.path.basename(source)))
+    for name, blob in custom.items():
+        with open(os.path.join(dtbs, name), "wb") as fh:
+            fh.write(blob)
 
 def _copy_boot_firmware(root):
     if boot_firmware() != "rpi":

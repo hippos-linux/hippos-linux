@@ -272,8 +272,7 @@ install_system_only() {
     _unmount_disk "$TGT_DISK"
 
     log "Partitioning $TGT_DISK..."
-    lsblk -nlpo PATH "$TGT_DISK" | grep -v "^$TGT_DISK$" | xargs -r wipefs -a
-    wipefs -a "$TGT_DISK"
+    _wipe_disk "$TGT_DISK"
     parted -s "$TGT_DISK" mklabel gpt
     parted -s "$TGT_DISK" mkpart EFI    fat32 16MiB "$((16 + EFI_SIZE_MB))MiB"
     parted -s "$TGT_DISK" mkpart HippOS btrfs "$((16 + EFI_SIZE_MB))MiB" 100%
@@ -426,6 +425,13 @@ _install_grub() {
     || log "grub-install failed (non-fatal)"
 }
 
+_wipe_disk() {
+    local disk="$1"
+    lsblk -nlpo PATH,TYPE,PKNAME "$disk" | awk -v disk="$disk" '$2 == "part" && $3 == disk {print $1}' \
+        | xargs -r wipefs -a
+    wipefs -a "$disk"
+}
+
 _unmount_disk() {
     local disk="$1"
 
@@ -454,17 +460,15 @@ _unmount_disk() {
         done < /proc/mounts
     done
 
+    [[ ${#overlays[@]} -gt 0 ]] && _unmount_deepest_first "${overlays[@]}"
+    _unmount_deepest_first "${direct[@]}"
+}
+
+_unmount_deepest_first() {
     local mnt
-    if [[ ${#overlays[@]} -gt 0 ]]; then
-        for mnt in $(printf '%s\n' "${overlays[@]}" | sort -u \
-                     | awk '{print length($0), $0}' | sort -rn | awk '{print $2}'); do
-            umount "$mnt" 2>/dev/null || umount -l "$mnt" 2>/dev/null || true
-        done
-    fi
-    for mnt in $(printf '%s\n' "${direct[@]}" | sort -u \
-                 | awk '{print length($0), $0}' | sort -rn | awk '{print $2}'); do
+    while IFS= read -r mnt; do
         umount "$mnt" 2>/dev/null || umount -l "$mnt" 2>/dev/null || true
-    done
+    done < <(printf '%s\n' "$@" | sort -u | awk '{print length($0) "\t" $0}' | sort -rn | cut -f2-)
 }
 
 clone_disk() {
@@ -496,6 +500,7 @@ clone_disk() {
     _unmount_disk "$TGT_DISK"
 
     log "Partitioning $TGT_DISK..."
+    _wipe_disk "$TGT_DISK"
     parted -s "$TGT_DISK" mklabel gpt
     parted -s "$TGT_DISK" mkpart EFI    fat32 1MiB                                   "$((1 + EFI_SIZE_MB))MiB"
     parted -s "$TGT_DISK" mkpart Tools  fat32 "$((1 + EFI_SIZE_MB))MiB"              "$((1 + EFI_SIZE_MB + TOOLS_SIZE_MB))MiB"
