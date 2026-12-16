@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import ipaddress
+import os
 import re
 import shutil
 import socket
@@ -11,6 +13,7 @@ import sys
 import tempfile
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -18,9 +21,14 @@ SYSTEM = Path("/userdata/system")
 HIPPOS_CONFIG = SYSTEM / "configs" / "hippos"
 DISCOVERED = HIPPOS_CONFIG / "roms-discovered.conf"
 SOURCES = HIPPOS_CONFIG / "roms-sources.conf"
+DISCOVERED_LOCK = HIPPOS_CONFIG / ".roms-discovered.lock"
+SCAN_LOCK = HIPPOS_CONFIG / ".roms-scan.lock"
+OFFER_UNIT = "hippos-network-roms-offer.service"
 SETTINGS_GET = "/usr/lib/hippos/hippos-settings"
 SMB_PORT = 445
 NFS_PORT = 2049
+SWEEP_MIN_PREFIX = 24
+PORT_PROBE_WORKERS = 64
 LIKELY_NAMES = {
     "games",
     "hippos",
@@ -49,7 +57,7 @@ class Candidate:
     source: str
     comment: str = ""
     has_roms: bool | None = None
-    file_counts: tuple[int, int, int] | None = None
+    file_counts: tuple[int | None, int | None, int | None] | None = None
     matched: str = ""
 
     @property
@@ -191,6 +199,24 @@ def neighbour_hosts() -> set[str]:
             hosts.add(parts[0])
     return hosts
 
+def route_device(route: list[str]) -> str:
+    return route[route.index("dev") + 1] if "dev" in route[:-1] else ""
+
+def subnet_hosts() -> set[str]:
+    hosts: set[str] = set()
+    lan_devices = {route_device(raw.split()) for raw in run(["ip", "-4", "route", "show", "default"], timeout=3).splitlines()}
+    for raw in run(["ip", "-4", "route", "show", "scope", "link"], timeout=3).splitlines():
+        parts = raw.split()
+        if not parts or "linkdown" in parts or route_device(parts) not in lan_devices - {""}:
+            continue
+        try:
+            network = ipaddress.ip_network(parts[0], strict=False)
+        except ValueError:
+            continue
+        if network.prefixlen >= SWEEP_MIN_PREFIX:
+            hosts.update(str(addr) for addr in network.hosts())
+    return hosts
+
 def port_open(host: str, port: int) -> bool:
     try:
         with socket.create_connection((host, port), timeout=0.5):
@@ -200,7 +226,7 @@ def port_open(host: str, port: int) -> bool:
 
 def hosts_with_port(hosts: set[str], port: int) -> list[str]:
     ordered = sorted(hosts)
-    with ThreadPoolExecutor(max_workers=16) as pool:
+    with ThreadPoolExecutor(max_workers=PORT_PROBE_WORKERS) as pool:
         found = pool.map(lambda host: port_open(host, port), ordered)
     return [host for host, is_open in zip(ordered, found) if is_open]
 
@@ -255,7 +281,7 @@ def smb_count_files(host: str, share: str, path: str, games_only: bool) -> int |
         count += 1
     return count
 
-def smb_file_counts(candidate: Candidate, root: str | None) -> tuple[int, int, int] | None:
+def smb_file_counts(candidate: Candidate, root: str | None) -> tuple[int | None, int | None, int | None]:
     host, share = candidate.host, candidate.smb_share
     if root is None:
         counts = (smb_count_files(host, share, "", True), 0, 0)
@@ -263,24 +289,25 @@ def smb_file_counts(candidate: Candidate, root: str | None) -> tuple[int, int, i
         prefix = f"{root}\\" if root else ""
         counts = tuple(smb_count_files(host, share, f"{prefix}{folder}", folder == "roms")
                        for folder in ("roms", "bios", "saves"))
-    return None if None in counts else counts
+    return counts
 
-def smb_inspect(candidate: Candidate, known: dict[str, tuple[int, int, int]], added: set[str]) -> Candidate:
-    has_roms, root, matched = smb_userdata_root(candidate)
-    counts = None
-    if has_roms:
-        counts = known.get(candidate.uri) or (None if candidate.uri in added else smb_file_counts(candidate, root))
-    return replace(candidate, has_roms=has_roms, file_counts=counts, matched=matched)
+def smb_inspect(candidate: Candidate, known: dict[str, tuple[int | None, int | None, int | None]]) -> Candidate:
+    has_roms, _root, matched = smb_userdata_root(candidate)
+    return replace(candidate, has_roms=has_roms, file_counts=known.get(candidate.uri) if has_roms else None,
+                   matched=matched)
+
+def smb_count(candidate: Candidate) -> Candidate:
+    has_roms, root, _matched = smb_userdata_root(candidate)
+    return replace(candidate, file_counts=smb_file_counts(candidate, root)) if has_roms else candidate
 
 def discover_smb(hosts: set[str]) -> list[Candidate]:
     candidates: list[Candidate] = []
     for host in hosts_with_port(hosts, SMB_PORT):
         shares = enumerate_smb_host(host, "scan")
         candidates.extend(shares or [Candidate(f"cifs://{safe_name(host)}", host, "scan")])
-    known = {c.uri: c.file_counts for c in read_candidates() if c.file_counts}
-    added = set(added_sources())
+    known = {c.uri: c.file_counts for c in read_candidates() if c.file_counts is not None}
     with ThreadPoolExecutor(max_workers=8) as pool:
-        return list(pool.map(lambda c: c if c.needs_signin else smb_inspect(c, known, added), candidates))
+        return list(pool.map(lambda c: c if c.needs_signin else smb_inspect(c, known), candidates))
 
 def enumerate_nfs_host(host: str) -> list[Candidate]:
     candidates: list[Candidate] = []
@@ -337,11 +364,15 @@ def name_match(candidate: Candidate) -> str:
     return "name only, not looked into" if candidate.likely and candidate.has_roms is None else ""
 
 def format_counts(candidate: Candidate) -> str:
-    return ",".join(map(str, candidate.file_counts)) if candidate.file_counts else ""
+    if candidate.file_counts is None:
+        return ""
+    return ",".join("" if count is None else str(count) for count in candidate.file_counts)
 
-def parse_counts(field: str) -> tuple[int, int, int] | None:
+def parse_counts(field: str) -> tuple[int | None, int | None, int | None] | None:
     values = field.split(",")
-    return tuple(int(v) for v in values) if len(values) == 3 and all(v.isdigit() for v in values) else None
+    if len(values) != 3 or not all(v.isdigit() or v == "" for v in values):
+        return None
+    return tuple(int(v) if v else None for v in values)
 
 def added_sources() -> list[str]:
     if not SOURCES.exists():
@@ -370,22 +401,62 @@ def read_candidates() -> list[Candidate]:
     self_addrs = local_addresses()
     return [candidate for candidate in candidates if not host_addresses(candidate.host) & self_addrs]
 
+@contextmanager
+def file_lock(path: Path, blocking: bool = True):
+    HIPPOS_CONFIG.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDONLY | os.O_CREAT, 0o644)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+    finally:
+        os.close(fd)
+
+def scan() -> list[Candidate]:
+    self_addrs = local_addresses()
+    hosts = {h for h in avahi_hosts("_smb._tcp") | avahi_hosts("_nfs._tcp") | neighbour_hosts()
+             | smbtree_hosts() | subnet_hosts() if lan_host(h, self_addrs)}
+    candidates = unique(discover_smb(hosts) + discover_nfs(hosts))
+    with file_lock(DISCOVERED_LOCK):
+        write_candidates(candidates)
+    return candidates
+
 def cmd_discover() -> int:
     if not is_true(setting("network.roms.discovery.enabled", "true")):
         return 0
-    self_addrs = local_addresses()
-    hosts = {h for h in avahi_hosts("_smb._tcp") | avahi_hosts("_nfs._tcp") | neighbour_hosts() | smbtree_hosts()
-             if lan_host(h, self_addrs)}
-    candidates = unique(discover_smb(hosts) + discover_nfs(hosts))
-    write_candidates(candidates)
+    with file_lock(SCAN_LOCK, blocking=False) as scanning_here:
+        candidates = scan() if scanning_here else []
+    if not scanning_here:
+        with file_lock(SCAN_LOCK):
+            candidates = read_candidates()
+    subprocess.run(["systemctl", "start", "--no-block", OFFER_UNIT], check=False)
+    print_candidates(candidates)
+    return 0
+
+def count_new_game_shares() -> None:
+    added = set(added_sources())
+    uncounted = [c for c in read_candidates() if c.games_found and c.file_counts is None and c.uri not in added]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        counted = {c.uri: c.file_counts for c in pool.map(smb_count, uncounted) if c.file_counts is not None}
+    if not counted:
+        return
+    with file_lock(DISCOVERED_LOCK):
+        write_candidates([replace(c, file_counts=counted[c.uri])
+                          if c.uri in counted and c.games_found and c.file_counts is None else c
+                          for c in read_candidates()])
+
+def cmd_offer() -> int:
     if is_true(setting("network.roms.discovery.auto_mount", "false")):
-        for candidate in candidates:
+        for candidate in read_candidates():
             if candidate.games_found:
                 append_source(candidate.uri)
         subprocess.run(["systemctl", "start", "--no-block", "hippos-network-roms.service"], check=False)
-    else:
-        subprocess.run(["/usr/lib/hippos/hippos-storage-manager", "notify_merges"], check=False)
-    print_candidates(candidates)
+        return 0
+    count_new_game_shares()
+    subprocess.run(["/usr/lib/hippos/hippos-storage-manager", "notify_merges"], check=False)
     return 0
 
 def candidate_kind(candidate: Candidate) -> str:
@@ -435,7 +506,8 @@ def cmd_mount(selector: str) -> int:
 
 def usage() -> int:
     print(
-        "Usage: hippos-network-roms-discover discover | list | mount <id-or-cifs-uri> | shares <host>\n"
+        "Usage: hippos-network-roms-discover discover | offer | list | mount <id-or-cifs-uri> | shares <host>\n"
+        "  offer counts the files of new game shares, then prompts for them in ES (or adds them with auto_mount).\n"
         "  shares reads the username and password from stdin, one per line.",
         file=sys.stderr,
     )
@@ -447,6 +519,8 @@ def main() -> int:
         return usage()
     if args[0] == "discover" and len(args) == 1:
         return cmd_discover()
+    if args[0] == "offer" and len(args) == 1:
+        return cmd_offer()
     if args[0] == "list" and len(args) == 1:
         print_candidates(read_candidates())
         return 0
