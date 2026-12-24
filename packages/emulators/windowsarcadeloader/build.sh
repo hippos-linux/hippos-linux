@@ -22,7 +22,7 @@ rm -rf "${SRC}/dist"
 
 rm -rf "${STAGING}"
 mkdir -p "${STAGING}"
-cp "${SRC}/dist/arcade-launcher" "${STAGING}/"
+cp "${SRC}/dist/arcade-loader" "${STAGING}/arcade-launcher"
 cp -r "${SRC}/dist/payloads" "${SRC}/systemprofiles" "${STAGING}/"
 
 write_artifact_version "${STAGING}" "${TAG}"

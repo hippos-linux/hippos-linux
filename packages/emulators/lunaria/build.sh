@@ -17,7 +17,7 @@ log() { printf '[build:%s] %s\n' "${NAME}" "$*"; }
 
 clone_source "${REPO}" "${TAG}" "${SRC}" --submodules
 
-BUILD_PACKAGES=(libbsd-dev libunwind-dev libglfw3-dev libwayland-dev libegl-dev libgles-dev libasound2-dev libssl-dev zlib1g-dev)
+BUILD_PACKAGES=(libbsd-dev libunwind-dev libglfw3-dev libwayland-dev libegl-dev libgles-dev libasound2-dev libssl-dev zlib1g-dev libplist-dev)
 missing=()
 for package in "${BUILD_PACKAGES[@]}"; do
     dpkg -s "${package}${DEB_TARGET_SUFFIX}" >/dev/null 2>&1 || missing+=("${package}${DEB_TARGET_SUFFIX}")
@@ -26,7 +26,8 @@ if (( ${#missing[@]} )); then
     apt-get update -qq && apt-get install -y --no-install-recommends "${missing[@]}"
 fi
 
-MAKE_VARS=(BUILD_DIR="${BUILD}" DYNARMIC_CMAKE_FLAGS=-DDYNARMIC_USE_BUNDLED_EXTERNALS=ON)
+MAKE_VARS=(BUILD_DIR="${BUILD}" DYNARMIC_CMAKE_FLAGS=-DDYNARMIC_USE_BUNDLED_EXTERNALS=ON LD64_LLD=ld64.lld-19
+    IOS_CPPFLAGS="-I${BUILD} $(pkg-config --cflags libplist-2.0 glib-2.0)")
 rm -rf "${BUILD}" "${SRC}/dynarmic/build"
 mkdir -p "${BUILD}"
 log "Building Lunaria ${TAG}"

@@ -21,7 +21,9 @@ if [[ "${CROSS_BUILD}" -eq 0 ]]; then
 fi
 
 log "Building gopher64 ${TAG}"
-cargo build --release --manifest-path "${SRC}/Cargo.toml"
+cd "${SRC}"
+rustup toolchain install --profile minimal
+cargo build --release
 
 rm -rf "${STAGING}"
 mkdir -p "${STAGING}/bin"

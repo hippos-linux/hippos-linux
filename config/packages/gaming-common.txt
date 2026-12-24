@@ -81,4 +81,5 @@ basilisk2
 stella
 
 libglfw3
+libplist-2.0-4
 libtheoradec1

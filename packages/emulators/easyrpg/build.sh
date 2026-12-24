@@ -20,9 +20,13 @@ clone_source "${REPO}" "${TAG}" "${SRC}"
 
 rm -rf "${BUILD}"
 mkdir -p "${BUILD}" "${STAGING}/bin"
+
+source "/work/build/sdl3-stack-env.sh"
+
 cmake -S "${SRC}" -B "${BUILD}" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="${STAGING}" \
+    -DCMAKE_PREFIX_PATH="${SDL_STACK_ROOT}" \
     -DPLAYER_BUILD_LIBLCF=ON
 cmake --build "${BUILD}" -j"$(nproc)"
 cmake --install "${BUILD}"
