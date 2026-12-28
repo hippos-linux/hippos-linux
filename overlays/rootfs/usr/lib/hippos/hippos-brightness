@@ -1,43 +1,129 @@
 #!/usr/bin/env bash
 
+export DISPLAY="${DISPLAY:-:0}"
+export PATH="$PATH:/usr/sbin"
+
 MIN_BRIGHTNESS=1
+VCP_BRIGHTNESS=10
+DDCUTIL=(ddcutil --disable-dynamic-sleep)
+I2C_SYSFS="${I2C_SYSFS:-/sys/class/i2c-dev}"
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$EUID}"
+(( EUID == 0 )) && RUNTIME_DIR=/run
+MONITOR_CACHE="${RUNTIME_DIR}/hippos-brightness-monitor"
 
 clamp() {
     local pct="$1"
     echo $(( pct < MIN_BRIGHTNESS ? MIN_BRIGHTNESS : (pct > 100 ? 100 : pct) ))
 }
 
+external_monitor_edid() {
+    xrandr --current --prop 2>/dev/null | awk '
+        /^[^ \t]/ {
+            active = ($2 == "connected" && / [0-9]+x[0-9]+\+/) ? $1 : ""
+            if (active != "" && (first == "" || $3 == "primary")) first = active
+            if (active ~ /^(eDP|LVDS|DSI)/) panel[active] = 1
+            in_edid = 0
+        }
+        active != "" && /^\tConnectorType: Panel/ { panel[active] = 1 }
+        /^\tEDID:/ { in_edid = 1; next }
+        in_edid && /^\t\t[0-9a-f]+$/ { if (active != "") edid[active] = edid[active] $1; next }
+        { in_edid = 0 }
+        END { if (first != "" && !(first in panel)) print substr(edid[first], 1, 256) }'
+}
+
+on_graphics_card() {
+    local device
+    device=$(readlink -f "$1/device")
+    while [[ "$device" == */* && ! -f "$device/class" ]]; do
+        device="${device%/*}"
+    done
+    [[ "$(cat "$device/class" 2>/dev/null)" == 0x03* ]]
+}
+
+monitor_bus() {
+    local edid="$1" adapter bus
+    for adapter in "$I2C_SYSFS"/i2c-*; do
+        on_graphics_card "$adapter" || continue
+        bus="${adapter##*-}"
+        if [[ "$(i2ctransfer -y "$bus" w1@0x50 0 r128@0x50 2>/dev/null | sed 's/0x//g; s/ //g')" == "$edid" ]]; then
+            echo "$bus"
+            return
+        fi
+    done
+}
+
+read_monitor() {
+    "${DDCUTIL[@]}" --bus "$1" getvcp "$VCP_BRIGHTNESS" --terse 2>/dev/null | awk '$1 == "VCP" && $3 == "C" { print $4, $5 }'
+}
+
+find_monitor() {
+    local edid cached_edid=""
+    MONITOR_BUS="" MONITOR_MAX=0
+    edid=$(external_monitor_edid)
+    [[ -n "$edid" ]] || return 1
+    [[ -f "$MONITOR_CACHE" ]] && read -r cached_edid MONITOR_BUS MONITOR_MAX < "$MONITOR_CACHE"
+    if [[ "$cached_edid" != "$edid" ]]; then
+        MONITOR_BUS=$(monitor_bus "$edid")
+        [[ -n "$MONITOR_BUS" ]] || return 1
+        read -r _ MONITOR_MAX < <(read_monitor "$MONITOR_BUS")
+        MONITOR_MAX="${MONITOR_MAX:-0}"
+        echo "$edid $MONITOR_BUS $MONITOR_MAX" > "$MONITOR_CACHE"
+    fi
+    (( MONITOR_MAX > 0 ))
+}
+
+get_brightness() {
+    local val max
+    if find_monitor; then
+        read -r val max < <(read_monitor "$MONITOR_BUS")
+        [[ -n "$val" ]] || rm -f "$MONITOR_CACHE"
+    else
+        val="$(brightnessctl -q --class=backlight get 2>/dev/null)"
+        max="$(brightnessctl -q --class=backlight max 2>/dev/null)"
+    fi
+    if [[ -n "$val" && -n "$max" && "$max" -gt 0 ]]; then
+        echo $(( val * 100 / max ))
+    else
+        echo ""
+    fi
+}
+
+set_brightness() {
+    local pct
+    pct="$(clamp "$1")"
+    if find_monitor; then
+        "${DDCUTIL[@]}" --bus "$MONITOR_BUS" --noverify setvcp "$VCP_BRIGHTNESS" $(( (pct * MONITOR_MAX + 50) / 100 )) >/dev/null 2>&1 \
+            || rm -f "$MONITOR_CACHE"
+    else
+        brightnessctl -q --class=backlight set "${pct}%" 2>/dev/null
+        hippos-settings set display.brightness "$pct" 2>/dev/null
+    fi
+    return 0
+}
+
 case "${1:-boot}" in
     get)
-        val="$(brightnessctl -q --class=backlight get 2>/dev/null || true)"
-        max="$(brightnessctl -q --class=backlight max 2>/dev/null || true)"
-        if [[ -n "${val}" && -n "${max}" && "${max}" -gt 0 ]]; then
-            printf '%d\n' $(( val * 100 / max ))
-        else
-            echo ""
-        fi
+        get_brightness
         ;;
     set)
-        PCT="${2:-}"
-        if [[ ! "${PCT}" =~ ^[0-9]+$ ]]; then
+        if [[ ! "${2:-}" =~ ^[0-9]+$ ]]; then
             printf 'Usage: %s set <0-100>\n' "$0" >&2; exit 1
         fi
-        PCT="$(clamp "${PCT}")"
-        brightnessctl -q --class=backlight set "${PCT}%" 2>/dev/null || true
-        hippos-settings set display.brightness "${PCT}" 2>/dev/null || true
+        set_brightness "$2"
         ;;
     change)
-        STEP="${2:-}"
-        if [[ ! "${STEP}" =~ ^[+-][0-9]+$ ]]; then
+        if [[ ! "${2:-}" =~ ^[+-][0-9]+$ ]]; then
             printf 'Usage: %s change +N|-N\n' "$0" >&2; exit 1
         fi
-        CUR="$("$0" get)"
-        "$0" set "$(clamp $(( ${CUR:-50} + STEP )))"
+        CUR="$(get_brightness)"
+        [[ -n "$CUR" ]] && set_brightness "$(clamp $(( CUR + $2 )))"
+        exit 0
         ;;
     boot)
+        rm -f "$MONITOR_CACHE" 2>/dev/null
         PCT="$(hippos-settings get display.brightness 2>/dev/null || true)"
-        if [[ "${PCT}" =~ ^[0-9]+$ ]]; then
-            brightnessctl -q --class=backlight set "$(clamp "${PCT}")%" 2>/dev/null || true
+        if [[ "$PCT" =~ ^[0-9]+$ ]]; then
+            brightnessctl -q --class=backlight set "$(clamp "$PCT")%" 2>/dev/null || true
         fi
         ;;
     *)
