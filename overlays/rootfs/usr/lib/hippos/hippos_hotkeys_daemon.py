@@ -5,6 +5,7 @@ import os
 import re
 import select
 import subprocess
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -88,7 +89,7 @@ def sdl_keycode_to_evdev(sdl_id: int) -> int | None:
     return ecodes.ecodes.get(name) if name else None
 
 def log(msg: str) -> None:
-    print(f'[hippos-hotkeys] {msg}', flush=True)
+    print(f'[hippos-hotkeys] {msg}', file=sys.stderr, flush=True)
 
 def load_json(path: Path, default: Any = None) -> Any:
     if default is None:
@@ -642,13 +643,20 @@ class HotkeyDaemon:
                 pad.move_mouse(moment)
             self._fire_long_presses(time.time())
 
-def cmd_send(action: str) -> None:
+def _current_action(action: str) -> Any:
     ctx_data = load_json(CONTEXT_FILE if CONTEXT_FILE.exists() else DEFAULT_CONTEXT_FILE, {})
     all_keys = {
         **_resolve_keys(ctx_data.get('keys', {})),
         **load_common_context(),
     }
-    target = all_keys.get(action)
+    return all_keys.get(action)
+
+def cmd_has(action: str) -> None:
+    if _current_action(action) is not None:
+        print(1)
+
+def cmd_send(action: str) -> None:
+    target = _current_action(action)
     if target is None:
         log(f'send: action {action!r} not in current context')
         return

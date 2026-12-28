@@ -67,7 +67,7 @@
 			<text display="${hippos-handheld this-game}" refresh="2" />
 			<choice_cmd display="${hippos-handheld choices game | cut -f 1}" action="hippos-handheld this-game" action_arg="${hippos-handheld choices game | cut -f 2}" />
 		</feature>
-		<feature display="Reset game">
+		<feature display="Reset game" if="${hippos-hotkeys --has reset}">
 			<button_confirm display="Reset" action="hippos-hotkeys --send reset" afterclick="bcc_close" />
 		</feature>
 		<feature display="Quit game">
@@ -79,10 +79,10 @@
 	</hgroup>
 
 	<hgroup name="SaveStates" display="Save states">
-		<feature display="Save state">
+		<feature display="Save state" if="${hippos-hotkeys --has save_state}">
 			<button display="Save" action="hippos-hotkeys --send save_state" afterclick="bcc_close" />
 		</feature>
-		<feature display="Load last state">
+		<feature display="Load last state" if="${hippos-hotkeys --has restore_state}">
 			<button display="Load" action="hippos-hotkeys --send restore_state" afterclick="bcc_close" />
 		</feature>
 		<feature>

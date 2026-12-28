@@ -13,6 +13,8 @@ def main() -> None:
                         help='Run as the session daemon and listen on the control socket')
     parser.add_argument('--send', metavar='ACTION',
                         help='Send a named action and exit')
+    parser.add_argument('--has', metavar='ACTION',
+                        help='Print 1 when the running game has this action')
     parser.add_argument('--press', nargs='+', metavar='KEY',
                         help='Press keys together through the daemon, e.g. KEY_LEFTALT KEY_F4')
     parser.add_argument('--new-context', nargs=2, metavar=('NAME', 'JSON'),
@@ -43,6 +45,8 @@ def main() -> None:
         import hippos_hotkeys_daemon
         if args.send:
             hippos_hotkeys_daemon.cmd_send(args.send)
+        elif args.has:
+            hippos_hotkeys_daemon.cmd_has(args.has)
         elif args.list:
             hippos_hotkeys_daemon.cmd_list()
         else:

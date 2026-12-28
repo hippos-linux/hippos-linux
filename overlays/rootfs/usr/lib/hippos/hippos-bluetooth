@@ -1,6 +1,48 @@
 #!/usr/bin/env bash
 
+RUN_DIR=/run/hippos-bt
+AUTO_PAIR_SECONDS=60
+
 _btctl() { bluetoothctl "$@" 2>&1; }
+
+_agent_pid() {
+    systemctl show -p MainPID --value hippos-bluetooth-agent.service | grep -vx 0
+}
+
+_stop_pairing() {
+    rm -f "${RUN_DIR}/bt_device"
+    kill -USR2 "$1"
+}
+
+_pair_input_devices() {
+    local status="" shown=""
+    agent_pid=$(_agent_pid)
+    if [ -z "${agent_pid}" ]; then
+        echo "No Bluetooth adapter found"
+        sleep 3
+        return 1
+    fi
+    exec 9<"$0"
+    flock -n 9 || return 1
+    trap '_stop_pairing "${agent_pid}"' EXIT
+    _btctl power on >/dev/null
+    rm -f "${RUN_DIR}/bt_listing" "${RUN_DIR}/bt_status"
+    echo input > "${RUN_DIR}/bt_device"
+    kill -USR1 "${agent_pid}"
+    for _ in $(seq "${AUTO_PAIR_SECONDS}"); do
+        sleep 1
+        status=$(cat "${RUN_DIR}/bt_status" 2>/dev/null)
+        [ "${status}" != "${shown}" ] && echo "${status}"
+        shown="${status}"
+        [[ "${status}" == "Connected "* || "${status}" == "Bluetooth scan failed" ]] && break
+    done
+    if [[ "${status}" != "Connected "* ]]; then
+        [ -z "${status}" ] && echo "No new controller found"
+        sleep 3
+        return 1
+    fi
+    sleep 3
+}
 
 _list_xml() {
     find /var/lib/bluetooth/ -type f -name info 2>/dev/null | while read -r FILE; do
@@ -26,6 +68,10 @@ case "${1:-}" in
     list)    _list_xml ;;
     trust)
         MAC="${2:-}"
+        if [ "${MAC}" = input ]; then
+            _pair_input_devices
+            exit
+        fi
         _btctl power on
         _btctl pair "$MAC"
         _btctl trust "$MAC"
@@ -42,12 +88,12 @@ case "${1:-}" in
         ;;
     live_devices|start_live_devices)
         _btctl power on >/dev/null 2>&1
-        AGENT_PID=$(pgrep -f hippos-bluetooth-agent 2>/dev/null | head -1)
+        AGENT_PID=$(_agent_pid)
         if [ -n "${AGENT_PID}" ]; then
-            rm -f /run/hippos-bt/bt_listing
-            touch /run/hippos-bt/bt_listing
+            rm -f "${RUN_DIR}/bt_listing"
+            touch "${RUN_DIR}/bt_listing"
             kill -USR1 "${AGENT_PID}"
-            tail -n +0 -f /run/hippos-bt/bt_listing 2>/dev/null
+            tail -n +0 -f "${RUN_DIR}/bt_listing" 2>/dev/null
         else
             { echo "scan on"; sleep infinity; } | bluetoothctl 2>/dev/null | \
             while IFS= read -r line; do
@@ -64,9 +110,9 @@ case "${1:-}" in
         fi
         ;;
     stop_live_devices)
-        AGENT_PID=$(pgrep -f hippos-bluetooth-agent 2>/dev/null | head -1)
+        AGENT_PID=$(_agent_pid)
         [ -n "${AGENT_PID}" ] && kill -USR2 "${AGENT_PID}"
-        rm -f /run/hippos-bt/bt_listing
+        rm -f "${RUN_DIR}/bt_listing"
         _btctl scan off 2>/dev/null || true
         ;;
     *)

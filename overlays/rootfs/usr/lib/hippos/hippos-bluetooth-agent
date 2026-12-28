@@ -153,7 +153,7 @@ def connect_device(path, address, props, force_connect, wanted):
     dev_name  = get_dev_name(props)
     short_name = get_short_name(props)
 
-    if not (wanted == addr or (wanted == 'input' and icon.startswith('input'))):
+    if not (wanted == addr or (wanted == 'input' and icon == 'input-gaming')):
         return
 
     logging.info(f'{dev_name}: paired={paired} trusted={trusted} connected={connected}')
@@ -288,11 +288,12 @@ def signal_start_discovery(signum, frame):
             listing_dev_event(path, gdevices[path], True)
     if not gdiscovering:
         try:
-            gdiscovering = True
             gadapter.StartDiscovery()
+            gdiscovering = True
             logging.info('Discovery started (SIGUSR1)')
         except Exception as e:
             logging.warning(f'StartDiscovery failed: {e}')
+            logging_status('Bluetooth scan failed')
 
 def signal_stop_discovery(signum, frame):
     global gdiscovering, gadapter, glisting_mode

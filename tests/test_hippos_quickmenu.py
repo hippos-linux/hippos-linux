@@ -1,5 +1,6 @@
 import importlib.machinery
 import importlib.util
+import json
 import pwd
 import os
 import signal
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT_PATH = ROOT / 'overlays' / 'rootfs' / 'usr' / 'lib' / 'hippos' / 'hippos-quickmenu'
 sys.path.insert(0, str(SCRIPT_PATH.parent))
 DEFAULT_MENU = ROOT / 'overlays' / 'rootfs' / 'usr' / 'share' / 'hippos' / 'quickmenu' / 'quickmenu.xml'
+COMMON_ACTIONS = DEFAULT_MENU.parent.parent / 'hotkeys' / 'common_context.json'
 
 import hippos_session_app as session_app  # noqa: E402
 
@@ -39,6 +41,15 @@ class DefaultMenuTests(unittest.TestCase):
         tabs = [tab.get('target') for tab in root.iter('tab')]
         self.assertEqual(tabs, ['Game', 'SaveStates', 'Achievements', 'Keys', 'Gun', 'Performance',
                                 'Monitor', 'System', 'Outputs', 'Record'])
+
+    def test_hotkey_rows_show_only_when_the_game_has_the_action(self):
+        always_there = {'exit', *json.loads(COMMON_ACTIONS.read_text())}
+        root = ET.parse(DEFAULT_MENU).getroot()
+        for feature in root.iter('feature'):
+            for button in feature:
+                command, _, action = button.get('action', '').partition(' --send ')
+                if command == 'hippos-hotkeys' and action not in always_there:
+                    self.assertEqual(feature.get('if'), '${hippos-hotkeys --has %s}' % action)
 
 
 class SessionEnvTests(unittest.TestCase):

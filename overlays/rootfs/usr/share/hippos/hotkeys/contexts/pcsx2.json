@@ -2,6 +2,11 @@
   "name": "pcsx2",
   "keys": {
     "exit": "/usr/lib/hippos/hippos-close-game",
+    "menu": "KEY_ESC",
+    "save_state": "KEY_F1",
+    "restore_state": "KEY_F3",
+    "next_slot": "KEY_F2",
+    "pause": "KEY_SPACE",
     "previous_slot": [
       "KEY_LEFTSHIFT",
       "KEY_F2"

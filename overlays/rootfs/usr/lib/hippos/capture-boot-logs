@@ -162,6 +162,11 @@ for es_log in /userdata/system/configs/emulationstation/es_log*.txt; do
     [[ -f "${es_log}" ]] && install -m 0644 "${es_log}" "${OUT_DIR}/$(basename "${es_log}")" || true
 done
 
+for steam_log in webhelper webhelper_gpu cef_log; do
+    capture_shell "steam-${steam_log}.txt" \
+        "tail -n 400 '/userdata/.local/share/Steam/logs/${steam_log}.txt' 2>/dev/null"
+done
+
 # CONTROLLER_CONFIGS: controller mappings copied into the bundle under controller-configs/<path>; add an emulator's generated mapping file here.
 CONTROLLER_CONFIGS=(
     /userdata/system/configs/emulationstation/es_input.cfg

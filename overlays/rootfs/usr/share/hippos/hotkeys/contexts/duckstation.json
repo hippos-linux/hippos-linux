@@ -2,6 +2,14 @@
   "name": "duckstation",
   "keys": {
     "exit": "/usr/lib/hippos/hippos-close-game",
-    "menu": "KEY_ESC"
+    "menu": "KEY_ESC",
+    "save_state": "KEY_F2",
+    "restore_state": "KEY_F1",
+    "previous_slot": "KEY_F3",
+    "next_slot": "KEY_F4",
+    "rewind": "KEY_F5",
+    "fastforward": "KEY_TAB",
+    "reset": "KEY_F6",
+    "screenshot": "KEY_F10"
   }
 }
