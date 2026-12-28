@@ -37,7 +37,8 @@ class DefaultMenuTests(unittest.TestCase):
     def test_tabs_are_listed_in_order(self):
         root = ET.parse(DEFAULT_MENU).getroot()
         tabs = [tab.get('target') for tab in root.iter('tab')]
-        self.assertEqual(tabs, ['Game', 'Keys', 'Gun', 'System', 'Outputs', 'Record'])
+        self.assertEqual(tabs, ['Game', 'SaveStates', 'Achievements', 'Keys', 'Gun', 'Performance',
+                                'Monitor', 'System', 'Outputs', 'Record'])
 
 
 class SessionEnvTests(unittest.TestCase):

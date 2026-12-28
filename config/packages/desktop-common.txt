@@ -5,7 +5,7 @@ picom
 
 # LXQt desktop environment
 lxqt-core
-nm-tray
+network-manager-applet
 qt6-image-formats-plugins
 pcmanfm-qt
 breeze-icon-theme
@@ -15,6 +15,8 @@ gvfs
 gvfs-backends
 gvfs-fuse
 lbzip2
+
+vlc
 
 # Archive manager (GUI + right-click integration)
 xarchiver
