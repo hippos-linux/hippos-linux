@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -52,6 +53,15 @@ def write_state(state_file: Path, state: dict[str, str]) -> None:
     tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     tmp.replace(state_file)
 
+def _unlink_if_writable(path: Path) -> bool:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as error:
+        if error.errno != errno.EROFS:
+            raise
+        return False
+    return True
+
 def sync_launchers(
     roms_dir: Path,
     state_file: Path,
@@ -80,8 +90,11 @@ def sync_launchers(
     for key, old_path_text in old_state.items():
         old_path = Path(old_path_text)
         if key not in games and old_path.parent == roms_dir and _read_key(old_path) == key:
-            old_path.unlink()
-            removed += 1
+            if _unlink_if_writable(old_path):
+                removed += 1
+            else:
+                claimed.add(old_path)
+                new_state[key] = old_path_text
 
     for key, name in sorted(games.items(), key=lambda item: safe_filename(item[1], fallback_name).lower()):
         path = path_for(key, name)
@@ -128,7 +141,7 @@ def _remove_generated_image(roms_dir: Path, game: ET.Element, stem: str) -> None
     for tag, generated_stem in (('image', stem), ('marquee', f'{stem}-marquee')):
         image = Path(game.findtext(tag) or '')
         if image.parent == Path('images') and image.stem == generated_stem:
-            (roms_dir / image).unlink(missing_ok=True)
+            _unlink_if_writable(roms_dir / image)
 
 def known_keys(state_file: Path) -> set[str]:
     return set(read_state(state_file))

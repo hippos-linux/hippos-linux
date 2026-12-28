@@ -1,4 +1,5 @@
 """Tests for the gamelist half of hippos_launcher_sync and the Flatpak metadata reader."""
+import errno
 import sys
 import tempfile
 import unittest
@@ -49,6 +50,33 @@ class SyncGamelistTest(unittest.TestCase):
         games = {'id': GameMetadata('App', 'About it')}
         self.sync(games)
         self.assertFalse(self.sync(games))
+
+    def read_only(self, folder):
+        unlink = Path.unlink
+
+        def fake(path, missing_ok=False):
+            if path.parent == folder:
+                raise OSError(errno.EROFS, 'Read-only file system', str(path))
+            unlink(path, missing_ok=missing_ok)
+        return mock.patch('hippos_launcher_sync.Path.unlink', autospec=True, side_effect=fake)
+
+    def test_removed_game_with_image_on_read_only_share(self):
+        icon = self.base / 'icon.png'
+        icon.write_bytes(b'png')
+        self.sync({'id': GameMetadata('App', image=icon)})
+        with self.read_only(self.roms / 'images'):
+            self.assertTrue(self.sync({}))
+        self.assertIsNone(self.game('App'))
+
+    def test_removed_launcher_on_read_only_share_is_retried(self):
+        self.sync({'id': GameMetadata('App')})
+        with self.read_only(self.roms):
+            self.sync({'other': GameMetadata('Other')})
+        self.assertIsNotNone(self.game('App'))
+        self.assertIsNotNone(self.game('Other'))
+        self.sync({'other': GameMetadata('Other')})
+        self.assertFalse((self.roms / 'App.app').exists())
+        self.assertIsNone(self.game('App'))
 
     def test_user_edits_survive(self):
         self.sync({'id': GameMetadata('App', 'Generated')})

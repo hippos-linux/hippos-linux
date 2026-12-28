@@ -2,6 +2,7 @@
 Description=HippOS Steam launcher sync
 After=local-fs.target userdata.mount hippos-roms-pool.service
 Wants=userdata.mount
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
