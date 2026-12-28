@@ -6,6 +6,9 @@ amd64-microcode
 
 # GRUB EFI bootloader for x86_64
 grub-efi-amd64
+grub-efi-ia32-bin
+
+ddcutil
 
 # Intel Xorg DDX driver (supplements modesetting for Gen9- hardware)
 xserver-xorg-video-intel

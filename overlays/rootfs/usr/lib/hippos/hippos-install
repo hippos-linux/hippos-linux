@@ -403,26 +403,36 @@ _clone_btrfs_subvolumes() {
 
 _install_grub() {
     local TGT_EFI_MNT="$1" TGT_DISK="$2" BOOTLOADER_ID="$3" REMOVABLE="$4"
-    local GRUB_TGT
+    local grub_targets grub_target
     case "$(uname -m)" in
-        x86_64)  GRUB_TGT="x86_64-efi" ;;
-        aarch64) GRUB_TGT="arm64-efi"  ;;
+        x86_64)
+            if [[ "$REMOVABLE" == "yes" ]]; then
+                grub_targets=(x86_64-efi i386-efi)
+            elif [[ "$(cat /sys/firmware/efi/fw_platform_size 2>/dev/null)" == 32 ]]; then
+                grub_targets=(i386-efi)
+            else
+                grub_targets=(x86_64-efi)
+            fi
+            ;;
+        aarch64) grub_targets=(arm64-efi) ;;
         *)       return 0 ;;
     esac
 
     local extra_flags=()
     [[ "$REMOVABLE" == "yes" ]] && extra_flags+=(--removable --no-nvram)
 
-    grub-install \
-        --target="$GRUB_TGT" \
-        --efi-directory="$TGT_EFI_MNT" \
-        --boot-directory="$TGT_EFI_MNT" \
-        --bootloader-id="$BOOTLOADER_ID" \
-        --modules="btrfs part_gpt fat normal search search_fs_uuid search_label" \
-        --recheck \
-        "${extra_flags[@]}" \
-        "$TGT_DISK" 2>/dev/null \
-    || log "grub-install failed (non-fatal)"
+    for grub_target in "${grub_targets[@]}"; do
+        grub-install \
+            --target="$grub_target" \
+            --efi-directory="$TGT_EFI_MNT" \
+            --boot-directory="$TGT_EFI_MNT" \
+            --bootloader-id="$BOOTLOADER_ID" \
+            --modules="btrfs part_gpt fat normal search search_fs_uuid search_label" \
+            --recheck \
+            "${extra_flags[@]}" \
+            "$TGT_DISK" 2>/dev/null \
+        || log "grub-install failed for $grub_target (non-fatal)"
+    done
 }
 
 _wipe_disk() {
@@ -593,6 +603,39 @@ clone_disk() {
     log "Done. $TGT_DISK is ready to boot."
 }
 
+_unmount_partition() {
+    local mounts
+    mapfile -t mounts < <(findmnt -n -o TARGET --source "$1" 2>/dev/null)
+    [[ ${#mounts[@]} -eq 0 ]] || _unmount_deepest_first "${mounts[@]}"
+}
+
+_can_write_in() {
+    local probe result=0
+    probe=$(mktemp -d "$1/hippos-XXXXXX") || return 1
+    : > "$probe/probe" && sync -f "$probe/probe" || result=1
+    rm -r "$probe" || result=1
+    return "$result"
+}
+
+require_writable_efi() {
+    local efi_part="$1" mnt dirs dir writable=0
+    log "Checking EFI partition $efi_part..."
+    _unmount_partition "$efi_part"
+    mnt=$(mktemp -d /tmp/hippos-efi-check.XXXXXX)
+    if mount "$efi_part" "$mnt"; then
+        if dirs=$(find "$mnt" -maxdepth 2 \( -path "$mnt" -o -ipath "$mnt/grub" \
+                -o -ipath "$mnt/EFI" -o -ipath "$mnt/EFI/HippOS" \)); then
+            writable=1
+            while read -r dir; do
+                _can_write_in "$dir" || writable=0
+            done <<< "$dirs"
+        fi
+        umount "$mnt"
+    fi
+    rmdir "$mnt"
+    (( writable )) || die "EFI partition $efi_part is damaged or read-only, so HippOS was not installed. Repair it with 'fsck.vfat -r $efi_part', or install to the whole disk"
+}
+
 install_to_partition() {
     local TGT_MAIN="$1"
     local TGT_EFI_PART="$2"
@@ -621,6 +664,7 @@ install_to_partition() {
     refuse_in_use_disk "$TGT_DISK"
     log "Unmounting any existing mounts on $TGT_DISK..."
     _unmount_disk "$TGT_DISK"
+    require_writable_efi "$TGT_EFI_PART"
 
     log "Formatting $TGT_MAIN as btrfs (HippOS)..."
     mkfs.btrfs -f -L HippOS "$TGT_MAIN"
@@ -650,12 +694,7 @@ install_to_partition() {
     log "Mounting source EFI..."
     mount_src_efi "$SRC_EFI" "$SRC_EFI_MNT"
 
-    if findmnt -n -o TARGET --source "$TGT_EFI_PART" >/dev/null 2>&1; then
-        log "Target EFI partition already mounted elsewhere, unmounting..."
-        while IFS= read -r mnt; do
-            umount "$mnt" 2>/dev/null || umount -l "$mnt" 2>/dev/null || true
-        done < <(findmnt -n -o TARGET --source "$TGT_EFI_PART" 2>/dev/null)
-    fi
+    _unmount_partition "$TGT_EFI_PART"
 
     log "Mounting target EFI partition ($TGT_EFI_PART)..."
     mount "$TGT_EFI_PART" "$TGT_EFI_MNT"
@@ -698,6 +737,7 @@ install_in_free_space() {
     [[ -b "$DISK"    ]] || die "disk not found: $DISK"
     [[ -b "$EFI_PART" ]] || die "EFI partition not found: $EFI_PART"
     refuse_in_use_disk "$DISK"
+    require_writable_efi "$EFI_PART"
 
     local BEFORE
     BEFORE=$(lsblk -nlpo PATH "$DISK" 2>/dev/null | grep -v "^$DISK$" | sort)
