@@ -1,0 +1,72 @@
+diff --git a/src/main.c b/src/main.c
+index 678fa1c..714e0c7 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -29,6 +29,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <strings.h>
+ 
+ #include <SDL.h>
+ #include <SDL_main.h>
+@@ -881,6 +882,12 @@ static char* media_loader_get_dd_disk(void* cb_data)
+     return media_loader_get_filename(cb_data, l_Config64DD, "64DD", "Disk");
+ }
+ 
++static int is_dd_disk(const char *filepath)
++{
++    const char *extension = strrchr(filepath, '.');
++    return extension != NULL && (strcasecmp(extension, ".ndd") == 0 || strcasecmp(extension, ".d64") == 0);
++}
++
+ static m64p_media_loader l_media_loader =
+ {
+     NULL,
+@@ -987,10 +994,27 @@ int main(int argc, char *argv[])
+         return 6;
+     }
+ 
++    int bDiskOnly = is_dd_disk(l_ROMFilepath);
++    if (bDiskOnly)
++        (*ConfigSetParameter)(l_Config64DD, "Disk", M64TYPE_STRING, l_ROMFilepath);
++
+     /* save the given command-line options in configuration file if requested */
+     if (l_SaveOptions)
+         SaveConfigurationOptions();
+ 
++    if (bDiskOnly)
++    {
++        if ((*CoreDoCommand)(M64CMD_SET_MEDIA_LOADER, sizeof(l_media_loader), &l_media_loader) != M64ERR_SUCCESS ||
++            (*CoreDoCommand)(M64CMD_DISK_OPEN, 0, NULL) != M64ERR_SUCCESS)
++        {
++            DebugMessage(M64MSG_ERROR, "core failed to open disk image file '%s'.", l_ROMFilepath);
++            (*CoreShutdown)();
++            DetachCoreLib();
++            return 10;
++        }
++    }
++    else
++    {
+     /* load ROM image */
+     FILE *fPtr = fopen(l_ROMFilepath, "rb");
+     if (fPtr == NULL)
+@@ -1036,6 +1060,7 @@ int main(int argc, char *argv[])
+         return 10;
+     }
+     free(ROM_buffer); /* the core copies the ROM image, so we can release this buffer immediately */
++    }
+ 
+     /* handle the cheat codes */
+     CheatStart(l_CheatMode, l_CheatNumList);
+@@ -1143,8 +1168,8 @@ int main(int argc, char *argv[])
+         (*CoreDetachPlugin)(g_PluginMap[i].type);
+     PluginUnload();
+ 
+-    /* close the ROM image */
+-    (*CoreDoCommand)(M64CMD_ROM_CLOSE, 0, NULL);
++    /* close the ROM or disk image */
++    (*CoreDoCommand)(bDiskOnly ? M64CMD_DISK_CLOSE : M64CMD_ROM_CLOSE, 0, NULL);
+ 
+     /* save the configuration file again if --nosaveoptions was not specified, to keep any updated parameters from the core/plugins */
+     if (l_SaveOptions && (*ConfigHasUnsavedChanges)(NULL))

@@ -19,6 +19,12 @@ shared_features:
   - wheel_deadzone
   - wheel_midzone
 custom_features:
+  mupen64plus_video:
+    prompt: VIDEO PLUGIN
+    description: GLideN64 is more accurate and only runs on PCs. Glide64mk2 suits slower hardware.
+    choices:
+      GLideN64: gliden64
+      Glide64mk2: glide64mk2
   mupen64plus_ratio:
     prompt: GAME ASPECT RATIO
     choices:
@@ -54,7 +60,7 @@ custom_features:
       Low: Low
   mupen64plus_Mipmapping:
     group: ADVANCED OPTIONS
-    prompt: TEXTURE MIP-MAPPING (BLUR)
+    prompt: TEXTURE MIP-MAPPING (GLIDE64MK2 ONLY)
     description: Smooth textures on distant 3D objects based on angle.
     choices:
       Off: 0
@@ -83,7 +89,7 @@ custom_features:
       16x: 16
   mupen64plus_TextureEnhancement:
     group: ADVANCED OPTIONS
-    prompt: TEXTURE UPSCALING (RICE ONLY)
+    prompt: TEXTURE UPSCALING
     description: Upscale textures on 3D objects.
     choices:
       Off: 0
@@ -92,10 +98,6 @@ custom_features:
       HQ2X: 3
       LQ2X: 4
       HQ4X: 5
-      Sharpen: 6
-      Sharpen More: 7
-      External: 8
-      Mirrored: 9
   mupen64plus_LoadHiResTextures:
     group: ADVANCED OPTIONS
     prompt: LOAD CUSTOM TEXTURES
@@ -271,4 +273,7 @@ systems:
     exclude_extensions:
       - zip
       - 7z
-  - n64dd
+  - name: n64dd
+    exclude_extensions:
+      - zip
+      - 7z

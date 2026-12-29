@@ -4,11 +4,10 @@
     "exit": "KEY_ESC",
     "save_state": "KEY_F5",
     "restore_state": "KEY_F7",
-    "next_slot": "KEY_SLASH",
-    "previous_slot": "KEY_BACKSLASH",
+    "next_slot": "KEY_F8",
     "screenshot": "KEY_F12",
     "pause": "KEY_P",
     "fastforward": "KEY_F",
-    "reset": ["KEY_LEFTSHIFT", "KEY_R"]
+    "reset": "KEY_F9"
   }
 }

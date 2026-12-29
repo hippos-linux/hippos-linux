@@ -1,0 +1,125 @@
+diff --git a/src/main/main.c b/src/main/main.c
+index 3296ac7..7dbeaef 100644
+--- a/src/main/main.c
++++ b/src/main/main.c
+@@ -164,6 +164,13 @@ static char *get_save_filename(void)
+ {
+     static char filename[256];
+ 
++    const char *custom_name = ConfigGetParamString(g_CoreConfig, "SaveFilename");
++    if (custom_name != NULL && custom_name[0] != '\0') {
++        snprintf(filename, sizeof(filename), "%s", custom_name);
++        string_replace_chars(filename, "/", '_');
++        return filename;
++    }
++
+     int format = ConfigGetParamInt(g_CoreConfig, "SaveFilenameFormat");
+ 
+     if (format == 0) {
+@@ -439,6 +446,7 @@ int main_set_core_defaults(void)
+     ConfigSetDefaultString(g_CoreConfig, "GbCameraVideoCaptureBackend1", DEFAULT_VIDEO_CAPTURE_BACKEND, "Gameboy Camera Video Capture backend");
+     ConfigSetDefaultInt(g_CoreConfig, "SaveDiskFormat", 1, "Disk Save Format (0: Full Disk Copy (*.ndr/*.d6r), 1: RAM Area Only (*.ram))");
+     ConfigSetDefaultInt(g_CoreConfig, "SaveFilenameFormat", 1, "Save (SRAM/State) Filename Format (0: ROM Header Name, 1: Automatic (including partial MD5 hash))");
++    ConfigSetDefaultString(g_CoreConfig, "SaveFilename", "", "Base name for save (SRAM/State) files. If this is blank, SaveFilenameFormat decides the name");
+ 
+     /* handle upgrades */
+     if (bUpgrade)
+diff --git a/src/main/savestates.c b/src/main/savestates.c
+index 3905b50..4001c5c 100644
+--- a/src/main/savestates.c
++++ b/src/main/savestates.c
+@@ -49,6 +49,7 @@
+ #include "plugin/plugin.h"
+ #include "rom.h"
+ #include "savestates.h"
++#include "screenshot.h"
+ #include "util.h"
+ #include "workqueue.h"
+ 
+@@ -2232,6 +2233,15 @@ int savestates_save(void)
+             case savestates_type_pj64_unc: ret = savestates_save_pj64_unc(dev, filepath); break;
+             default: ret = 0; StateChanged(M64CORE_STATE_SAVECOMPLETE, ret); break;
+         }
++        if (ret && fname == NULL)
++        {
++            char *thumbnail = formatstr("%s.png", filepath);
++            if (thumbnail != NULL)
++            {
++                SaveScreenshot(thumbnail);
++                free(thumbnail);
++            }
++        }
+         free(filepath);
+     }
+     else
+diff --git a/src/main/screenshot.c b/src/main/screenshot.c
+index 870fdba..e8db22c 100644
+--- a/src/main/screenshot.c
++++ b/src/main/screenshot.c
+@@ -221,18 +221,8 @@ void ScreenshotRomOpen(void)
+     CurrentShotIndex = 0;
+ }
+ 
+-void TakeScreenshot(int iFrameNumber)
++int SaveScreenshot(const char *filename)
+ {
+-    char *filename;
+-
+-    // look for an unused screenshot filename
+-    filename = GetNextScreenshotPath();
+-    if (filename == NULL)
+-    {
+-        StateChanged(M64CORE_SCREENSHOT_CAPTURED, 0);
+-        return;
+-    }
+-
+     // get the width and height
+     int width = 640;
+     int height = 480;
+@@ -241,11 +231,7 @@ void TakeScreenshot(int iFrameNumber)
+     // allocate memory for the image
+     unsigned char *pucFrame = (unsigned char *) malloc(width * height * 3);
+     if (pucFrame == NULL)
+-    {
+-        StateChanged(M64CORE_SCREENSHOT_CAPTURED, 0);
+-        free(filename);
+-        return;
+-    }
++        return -1;
+ 
+     // grab the back image from OpenGL by calling the video plugin
+     gfx.readScreen(pucFrame, &width, &height, 0);
+@@ -254,6 +240,22 @@ void TakeScreenshot(int iFrameNumber)
+     int rval = SaveRGBBufferToFile(filename, pucFrame, width, height, width * 3);
+     // free the memory
+     free(pucFrame);
++    return rval;
++}
++
++void TakeScreenshot(int iFrameNumber)
++{
++    char *filename;
++
++    // look for an unused screenshot filename
++    filename = GetNextScreenshotPath();
++    if (filename == NULL)
++    {
++        StateChanged(M64CORE_SCREENSHOT_CAPTURED, 0);
++        return;
++    }
++
++    int rval = SaveScreenshot(filename);
+     free(filename);
+     // print message -- this allows developers to capture frames and use them in the regression test
+     if (rval != 0)
+diff --git a/src/main/screenshot.h b/src/main/screenshot.h
+index c7f6bad..3e7090b 100644
+--- a/src/main/screenshot.h
++++ b/src/main/screenshot.h
+@@ -24,5 +24,6 @@
+ 
+ void ScreenshotRomOpen(void);
+ void TakeScreenshot(int iFrameNumber);
++int SaveScreenshot(const char *filename);
+ 
+ #endif
